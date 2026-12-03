@@ -36,8 +36,17 @@ class Store:
                 body TEXT NOT NULL
             )
         """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS trip_observations (
+                trip_id TEXT NOT NULL, event_id TEXT NOT NULL, route_version INTEGER NOT NULL,
+                observed_at REAL NOT NULL, received_at REAL NOT NULL, source TEXT NOT NULL,
+                payload_hash TEXT NOT NULL, body TEXT NOT NULL,
+                PRIMARY KEY (trip_id, event_id)
+            )
+        """)
         self.db.execute("CREATE INDEX IF NOT EXISTS shadow_traces_trip ON shadow_traces(trip_id, id)")
         self.db.execute("CREATE INDEX IF NOT EXISTS google_usage_period ON google_usage(operation, attempted_at)")
+        self.db.execute("CREATE INDEX IF NOT EXISTS trip_observations_order ON trip_observations(trip_id, observed_at, event_id)")
         self.db.execute("UPDATE push_outbox SET status='ABANDONED' WHERE status='PENDING'")
         self.db.commit()
 
@@ -54,7 +63,9 @@ class Store:
         persisted["preview"] = trip.get("preview", False)
         persisted["shadow_only"] = trip.get("shadow_only", False)
         for key in ("continuous", "revision", "observed_at", "observation_id", "platform", "platforms", "watch_lines",
-                    "destination_id", "selected_pattern", "directional_segments", "evidence_expires", "monitor_reason", "last_trace_key"):
+                    "destination_id", "selected_pattern", "directional_segments", "evidence_expires", "monitor_reason",
+                    "last_trace_key", "monitoring_consent", "tracker_checkpoint", "inferred_state", "physical_state",
+                    "permission_revoked", "confirmation_dismissed", "last_received_at"):
             if key in trip:
                 persisted[key] = trip[key]
         self.db.execute("INSERT OR REPLACE INTO trips VALUES (?, ?, ?)",
@@ -89,15 +100,51 @@ class Store:
 
     def create_trip(self, trip, key, fingerprint, now):
         with self.db:
+            superseded = self.db.execute("""
+                SELECT id FROM trips
+                WHERE owner=? AND coalesce(json_extract(body,'$.preview'),0)=?
+                    AND json_extract(body,'$.state') NOT IN ('STOPPED','EXPIRED','COMPLETED')
+            """, (trip["owner"], trip["preview"])).fetchall()
             self.db.execute("""
                 UPDATE trips SET body=json_set(body,'$.state','STOPPED','$.expires',?)
                 WHERE owner=? AND coalesce(json_extract(body,'$.preview'),0)=?
                     AND json_extract(body,'$.state') NOT IN ('STOPPED','EXPIRED','COMPLETED')
             """, (now, trip["owner"], trip["preview"]))
+            for (old_id,) in superseded:
+                self.db.execute("DELETE FROM trip_observations WHERE trip_id=?", (old_id,))
             self._write(trip)
             if key:
                 self.db.execute("INSERT INTO trip_creations VALUES (?,?,?,?)",
                                 (trip["owner"], key, fingerprint, trip["id"]))
+
+    def observation_hash(self, trip_id, event_id):
+        row = self.db.execute(
+            "SELECT payload_hash FROM trip_observations WHERE trip_id=? AND event_id=?",
+            (trip_id, event_id),
+        ).fetchone()
+        return row[0] if row else None
+
+    def record_observations(self, trip, entries):
+        with self.db:
+            for item in entries:
+                self.db.execute(
+                    "INSERT INTO trip_observations VALUES (?,?,?,?,?,?,?,?)",
+                    (trip["id"], item["event_id"], item["route_version"], item["observed_at"],
+                     item["received_at"], item["source"], item["payload_hash"], json.dumps(item["body"])),
+                )
+            self._write(trip)
+
+    def load_observations(self, trip_id):
+        rows = self.db.execute(
+            "SELECT body FROM trip_observations WHERE trip_id=? ORDER BY observed_at, event_id",
+            (trip_id,),
+        ).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+    def delete_observations(self, trip_id):
+        # Logical deletion in SQLite; WAL segments/backups may persist until checkpointed.
+        with self.db:
+            self.db.execute("DELETE FROM trip_observations WHERE trip_id=?", (trip_id,))
 
     def finish_push(self, trip_id, family, status):
         with self.db:
@@ -108,6 +155,7 @@ class Store:
         with self.db:
             self.db.execute("DELETE FROM shadow_traces WHERE cutoff < ?", (now - 604800,))
             self.db.execute("DELETE FROM push_outbox WHERE expires < ?", (now - 86400,))
+            self.db.execute("DELETE FROM trip_observations WHERE received_at < ?", (now - 86400,))
             self.db.execute("DELETE FROM trips WHERE json_extract(body, '$.expires') < ?", (now - 86400,))
 
             self.db.execute("DELETE FROM trip_creations WHERE trip_id NOT IN (SELECT id FROM trips)")

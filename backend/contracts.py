@@ -129,16 +129,128 @@ class Evaluation(Wire):
     recommendation_id: str | None
 
 
-class TripState(Wire):
-    lifecycle: Literal["ACTIVE", "COMPLETED", "STOPPED", "EXPIRED"] = "ACTIVE"
+class HypothesisReachableStation(Wire):
+    stop_id: str
+    station_family_id: str
+    min_arrival_at: str | None = None
+    max_arrival_at: str | None = None
+    timing_known: bool = False
+
+
+class TrainHypothesisSummary(Wire):
+    canonical_id: str
+    trip_id: str | None = None
+    feed_id: str
+    line: str
+    direction: Literal["N", "S"] | None = None
+    on_intended_route: bool
+    shared_track_alternative: bool
+    boarding_stop_id: str
+    feasible_stop_indices: tuple[int, int]
+    ordered_stops: list[str]
+    reachable_stations: list[HypothesisReachableStation]
+    earliest_arrival_at: str | None = None
+    latest_arrival_at: str | None = None
+    timing_bounded: bool = False
+    feed_disappeared: bool = False
+    alighting_skipped: bool = False
+
+
+class StationReachabilitySummary(Wire):
+    stop_id: str
+    station_family_id: str
+    min_arrival_at: str | None = None
+    max_arrival_at: str | None = None
+    timing_known: bool = False
+    supporting_hypothesis_ids: list[str]
+
+
+class InferredJourneyState(Wire):
+    schema_version: str
+    physical_state: Literal[
+        "CONFIRMED_ORIGIN", "APPROACHING_STATION", "POSSIBLY_INSIDE_STATION",
+        "WAITING_PLATFORM", "BOARDING_UNCERTAIN", "POSSIBLY_RIDING",
+        "RIDING_CONFIRMED", "APPROACHING_TRANSFER", "TRANSFERRING",
+        "UNKNOWN_OR_DIVERGED", "ENDED",
+    ]
+    rider_phase: str
+    occupancy_confidence: Literal["NONE", "AMBIGUOUS", "CONFIRMED_TRAIN", "OFF_PLAN"]
+    boarding_evidence: str
+    physical_occupancy_established: bool
+    singleton_compatible_train_id: str | None = None
+    confirmed_train_id: str | None = None
+    plausible_trains: list[TrainHypothesisSummary]
+    still_waiting_plausible: bool
+    missed_departure_plausible: bool
+    off_plan_plausible: bool
+    unobserved_train_plausible: bool
+    unknown_plausible: bool
+    direction: Literal["N", "S"] | None = None
+    service_pattern_stops: list[str]
+    stations_reachable_by_some: list[StationReachabilitySummary]
+    stations_reachable_by_all: list[StationReachabilitySummary]
+    rider_observed_at: str | None = None
+    observation_received_at: str | None = None
+    transit_source_at: str | None = None
+    transit_fetched_at: str | None = None
+    decision_cutoff: str
+    reconstruction_cutoff: str | None = None
+    is_reconstruction: bool = False
+    delayed_observation_count: int = 0
+    retroactive_advice_blocked: bool = False
+    rider_evidence_expires_at: str | None = None
+    transit_evidence_expires_at: str | None = None
+    destination_id: str
+    intended_route_id: str
+    route_version: int
+    observation_revision: int
+    broad_ambiguity: bool = False
+    evidence_quality: Literal["CONFIRMED", "PARTIAL", "DEGRADED", "REVOKED"]
+    abstention_reasons: list[str]
+
+
+class ConfirmationPrompt(Wire):
+    leg_index: int = 0
+    line: str
+    direction: Literal["N", "S"] | None = None
+    label: str
+
+
+class ObservationRejected(Wire):
+    event_id: str
+    reason: str
+    permanent: bool = True
+
+
+class ObservationAck(Wire):
+    accepted: list[str]
+    duplicates: list[str]
+    rejected: list[ObservationRejected]
+    observation_revision: int
+    lifecycle: Literal["ACTIVE", "COMPLETED", "STOPPED", "EXPIRED"]
     rider_phase: str | None = None
     monitoring_health: Literal["EVALUATING", "PAUSED", "DEGRADED", "ENDED"] | None = None
     monitoring_reason: str | None = None
+
+
+class TripState(Wire):
+    lifecycle: Literal["ACTIVE", "COMPLETED", "STOPPED", "EXPIRED"] = "ACTIVE"
+    rider_phase: str | None = None
+    physical_state: str | None = None
+    monitoring_health: Literal["EVALUATING", "PAUSED", "DEGRADED", "ENDED"] | None = None
+    monitoring_reason: str | None = None
     observation_revision: int | None = None
+    monitoring_consent: bool | None = None
+    inferred_state: InferredJourneyState | None = None
+    confirmation_prompt: ConfirmationPrompt | None = None
     trip_id: str
     reference_id: str
     route_version: int
-    state: Literal["AT_ORIGIN", "WALKING", "WAITING", "ON_TRAIN", "UNKNOWN", "COMPLETED", "STOPPED", "EXPIRED"]
+    state: Literal[
+        "AT_ORIGIN", "APPROACHING_STATION", "NEAR_STATION", "WALKING", "WAITING",
+        "BOARDING_UNCERTAIN", "POSSIBLY_RIDING", "RIDING", "APPROACHING_TRANSFER",
+        "TRANSFERRING", "ON_TRAIN", "DIVERGED", "UNKNOWN", "COMPLETED", "STOPPED", "EXPIRED",
+    ]
     waiting_platform: str | None
     shadow: bool
     preview: bool = False

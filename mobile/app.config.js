@@ -21,6 +21,7 @@ module.exports = ({ config }) => {
     plugins: [
       ...config.plugins,
       './plugins/with-demo-notifications',
+      './plugins/with-trip-location',
       ...(process.env.STAYORSWITCH_STANDARD_NOTIFICATIONS === '1' ? [] : ['./plugins/with-recommendation-content']),
       ['expo-notifications', { enableRemoteNotifications: Boolean(environment), mode: environment }],
     ],

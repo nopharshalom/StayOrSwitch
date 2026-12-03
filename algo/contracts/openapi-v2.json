@@ -512,6 +512,45 @@
         "title": "Comparison",
         "type": "object"
       },
+      "ConfirmationPrompt": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "N",
+                  "S"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "leg_index": {
+            "default": 0,
+            "title": "Leg Index",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "label"
+        ],
+        "title": "ConfirmationPrompt",
+        "type": "object"
+      },
       "Endpoint": {
         "additionalProperties": false,
         "properties": {
@@ -821,6 +860,345 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HypothesisReachableStation": {
+        "additionalProperties": false,
+        "properties": {
+          "max_arrival_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Arrival At"
+          },
+          "min_arrival_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Arrival At"
+          },
+          "station_family_id": {
+            "title": "Station Family Id",
+            "type": "string"
+          },
+          "stop_id": {
+            "title": "Stop Id",
+            "type": "string"
+          },
+          "timing_known": {
+            "default": false,
+            "title": "Timing Known",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stop_id",
+          "station_family_id"
+        ],
+        "title": "HypothesisReachableStation",
+        "type": "object"
+      },
+      "InferredJourneyState": {
+        "additionalProperties": false,
+        "properties": {
+          "abstention_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Abstention Reasons",
+            "type": "array"
+          },
+          "boarding_evidence": {
+            "title": "Boarding Evidence",
+            "type": "string"
+          },
+          "broad_ambiguity": {
+            "default": false,
+            "title": "Broad Ambiguity",
+            "type": "boolean"
+          },
+          "confirmed_train_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Train Id"
+          },
+          "decision_cutoff": {
+            "title": "Decision Cutoff",
+            "type": "string"
+          },
+          "delayed_observation_count": {
+            "default": 0,
+            "title": "Delayed Observation Count",
+            "type": "integer"
+          },
+          "destination_id": {
+            "title": "Destination Id",
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "N",
+                  "S"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "evidence_quality": {
+            "enum": [
+              "CONFIRMED",
+              "PARTIAL",
+              "DEGRADED",
+              "REVOKED"
+            ],
+            "title": "Evidence Quality",
+            "type": "string"
+          },
+          "intended_route_id": {
+            "title": "Intended Route Id",
+            "type": "string"
+          },
+          "is_reconstruction": {
+            "default": false,
+            "title": "Is Reconstruction",
+            "type": "boolean"
+          },
+          "missed_departure_plausible": {
+            "title": "Missed Departure Plausible",
+            "type": "boolean"
+          },
+          "observation_received_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Received At"
+          },
+          "observation_revision": {
+            "title": "Observation Revision",
+            "type": "integer"
+          },
+          "occupancy_confidence": {
+            "enum": [
+              "NONE",
+              "AMBIGUOUS",
+              "CONFIRMED_TRAIN",
+              "OFF_PLAN"
+            ],
+            "title": "Occupancy Confidence",
+            "type": "string"
+          },
+          "off_plan_plausible": {
+            "title": "Off Plan Plausible",
+            "type": "boolean"
+          },
+          "physical_occupancy_established": {
+            "title": "Physical Occupancy Established",
+            "type": "boolean"
+          },
+          "physical_state": {
+            "enum": [
+              "CONFIRMED_ORIGIN",
+              "APPROACHING_STATION",
+              "POSSIBLY_INSIDE_STATION",
+              "WAITING_PLATFORM",
+              "BOARDING_UNCERTAIN",
+              "POSSIBLY_RIDING",
+              "RIDING_CONFIRMED",
+              "APPROACHING_TRANSFER",
+              "TRANSFERRING",
+              "UNKNOWN_OR_DIVERGED",
+              "ENDED"
+            ],
+            "title": "Physical State",
+            "type": "string"
+          },
+          "plausible_trains": {
+            "items": {
+              "$ref": "#/components/schemas/TrainHypothesisSummary"
+            },
+            "title": "Plausible Trains",
+            "type": "array"
+          },
+          "reconstruction_cutoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconstruction Cutoff"
+          },
+          "retroactive_advice_blocked": {
+            "default": false,
+            "title": "Retroactive Advice Blocked",
+            "type": "boolean"
+          },
+          "rider_evidence_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rider Evidence Expires At"
+          },
+          "rider_observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rider Observed At"
+          },
+          "rider_phase": {
+            "title": "Rider Phase",
+            "type": "string"
+          },
+          "route_version": {
+            "title": "Route Version",
+            "type": "integer"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "service_pattern_stops": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Service Pattern Stops",
+            "type": "array"
+          },
+          "singleton_compatible_train_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Singleton Compatible Train Id"
+          },
+          "stations_reachable_by_all": {
+            "items": {
+              "$ref": "#/components/schemas/StationReachabilitySummary"
+            },
+            "title": "Stations Reachable By All",
+            "type": "array"
+          },
+          "stations_reachable_by_some": {
+            "items": {
+              "$ref": "#/components/schemas/StationReachabilitySummary"
+            },
+            "title": "Stations Reachable By Some",
+            "type": "array"
+          },
+          "still_waiting_plausible": {
+            "title": "Still Waiting Plausible",
+            "type": "boolean"
+          },
+          "transit_evidence_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transit Evidence Expires At"
+          },
+          "transit_fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transit Fetched At"
+          },
+          "transit_source_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transit Source At"
+          },
+          "unknown_plausible": {
+            "title": "Unknown Plausible",
+            "type": "boolean"
+          },
+          "unobserved_train_plausible": {
+            "title": "Unobserved Train Plausible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "schema_version",
+          "physical_state",
+          "rider_phase",
+          "occupancy_confidence",
+          "boarding_evidence",
+          "physical_occupancy_established",
+          "plausible_trains",
+          "still_waiting_plausible",
+          "missed_departure_plausible",
+          "off_plan_plausible",
+          "unobserved_train_plausible",
+          "unknown_plausible",
+          "service_pattern_stops",
+          "stations_reachable_by_some",
+          "stations_reachable_by_all",
+          "decision_cutoff",
+          "destination_id",
+          "intended_route_id",
+          "route_version",
+          "observation_revision",
+          "evidence_quality",
+          "abstention_reasons"
+        ],
+        "title": "InferredJourneyState",
+        "type": "object"
+      },
       "Instruction": {
         "additionalProperties": false,
         "properties": {
@@ -874,6 +1252,118 @@
           "reason"
         ],
         "title": "Notification",
+        "type": "object"
+      },
+      "ObservationAck": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
+          "duplicates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          },
+          "lifecycle": {
+            "enum": [
+              "ACTIVE",
+              "COMPLETED",
+              "STOPPED",
+              "EXPIRED"
+            ],
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "monitoring_health": {
+            "anyOf": [
+              {
+                "enum": [
+                  "EVALUATING",
+                  "PAUSED",
+                  "DEGRADED",
+                  "ENDED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitoring Health"
+          },
+          "monitoring_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitoring Reason"
+          },
+          "observation_revision": {
+            "title": "Observation Revision",
+            "type": "integer"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationRejected"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "rider_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rider Phase"
+          }
+        },
+        "required": [
+          "accepted",
+          "duplicates",
+          "rejected",
+          "observation_revision",
+          "lifecycle"
+        ],
+        "title": "ObservationAck",
+        "type": "object"
+      },
+      "ObservationRejected": {
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "permanent": {
+            "default": true,
+            "title": "Permanent",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "reason"
+        ],
+        "title": "ObservationRejected",
         "type": "object"
       },
       "Place": {
@@ -1111,6 +1601,17 @@
             "title": "Monitor Minutes",
             "type": "integer"
           },
+          "monitoring_consent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitoring Consent"
+          },
           "observed_at": {
             "anyOf": [
               {
@@ -1145,9 +1646,206 @@
         "title": "StartTrip",
         "type": "object"
       },
+      "StationReachabilitySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "max_arrival_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Arrival At"
+          },
+          "min_arrival_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Arrival At"
+          },
+          "station_family_id": {
+            "title": "Station Family Id",
+            "type": "string"
+          },
+          "stop_id": {
+            "title": "Stop Id",
+            "type": "string"
+          },
+          "supporting_hypothesis_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supporting Hypothesis Ids",
+            "type": "array"
+          },
+          "timing_known": {
+            "default": false,
+            "title": "Timing Known",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stop_id",
+          "station_family_id",
+          "supporting_hypothesis_ids"
+        ],
+        "title": "StationReachabilitySummary",
+        "type": "object"
+      },
+      "TrainHypothesisSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "alighting_skipped": {
+            "default": false,
+            "title": "Alighting Skipped",
+            "type": "boolean"
+          },
+          "boarding_stop_id": {
+            "title": "Boarding Stop Id",
+            "type": "string"
+          },
+          "canonical_id": {
+            "title": "Canonical Id",
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "N",
+                  "S"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "earliest_arrival_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earliest Arrival At"
+          },
+          "feasible_stop_indices": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Feasible Stop Indices",
+            "type": "array"
+          },
+          "feed_disappeared": {
+            "default": false,
+            "title": "Feed Disappeared",
+            "type": "boolean"
+          },
+          "feed_id": {
+            "title": "Feed Id",
+            "type": "string"
+          },
+          "latest_arrival_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Arrival At"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "on_intended_route": {
+            "title": "On Intended Route",
+            "type": "boolean"
+          },
+          "ordered_stops": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ordered Stops",
+            "type": "array"
+          },
+          "reachable_stations": {
+            "items": {
+              "$ref": "#/components/schemas/HypothesisReachableStation"
+            },
+            "title": "Reachable Stations",
+            "type": "array"
+          },
+          "shared_track_alternative": {
+            "title": "Shared Track Alternative",
+            "type": "boolean"
+          },
+          "timing_bounded": {
+            "default": false,
+            "title": "Timing Bounded",
+            "type": "boolean"
+          },
+          "trip_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trip Id"
+          }
+        },
+        "required": [
+          "canonical_id",
+          "feed_id",
+          "line",
+          "on_intended_route",
+          "shared_track_alternative",
+          "boarding_stop_id",
+          "feasible_stop_indices",
+          "ordered_stops",
+          "reachable_stations"
+        ],
+        "title": "TrainHypothesisSummary",
+        "type": "object"
+      },
       "TripState": {
         "additionalProperties": false,
         "properties": {
+          "confirmation_prompt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationPrompt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "evaluation": {
             "anyOf": [
               {
@@ -1172,6 +1870,16 @@
             "title": "Expires At",
             "type": "string"
           },
+          "inferred_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InferredJourneyState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lifecycle": {
             "default": "ACTIVE",
             "enum": [
@@ -1182,6 +1890,17 @@
             ],
             "title": "Lifecycle",
             "type": "string"
+          },
+          "monitoring_consent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitoring Consent"
           },
           "monitoring_health": {
             "anyOf": [
@@ -1222,6 +1941,17 @@
             ],
             "title": "Observation Revision"
           },
+          "physical_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Physical State"
+          },
           "preview": {
             "default": false,
             "title": "Preview",
@@ -1253,9 +1983,17 @@
           "state": {
             "enum": [
               "AT_ORIGIN",
+              "APPROACHING_STATION",
+              "NEAR_STATION",
               "WALKING",
               "WAITING",
+              "BOARDING_UNCERTAIN",
+              "POSSIBLY_RIDING",
+              "RIDING",
+              "APPROACHING_TRANSFER",
+              "TRANSFERRING",
               "ON_TRAIN",
+              "DIVERGED",
               "UNKNOWN",
               "COMPLETED",
               "STOPPED",
@@ -1890,6 +2628,61 @@
           }
         },
         "summary": "Check In"
+      }
+    },
+    "/v2/trips/{identifier}/observations": {
+      "post": {
+        "operationId": "ingest_observations_v2_trips__identifier__observations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "title": "Identifier",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ingest Observations"
       }
     },
     "/v2/trips/{identifier}/recommendations/{recommendation}/actions": {

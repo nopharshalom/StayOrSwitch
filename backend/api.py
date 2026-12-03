@@ -4,7 +4,9 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 import hashlib
 import hmac
+import json
 import logging
+import math
 
 import httpx
 import os
@@ -16,7 +18,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError as PydanticValidationError
 from jsonschema import ValidationError
 
 from stayorswitch.app_evaluation import evaluate_app
@@ -25,7 +27,7 @@ from stayorswitch.integration import integrate_supplied, route_ids
 from stayorswitch.matching import _epoch, _iso
 from stayorswitch.network import NetworkError
 
-from .contracts import Candidates, Place, PlacesMatches, TripState
+from .contracts import Candidates, ObservationAck, ObservationRejected, Place, PlacesMatches, TripState
 from .places import Places
 from .monitor import evaluate_shadow, pause_reason, trace_for
 from .decisions import present
@@ -71,6 +73,7 @@ class StartTrip(Input):
     state: Literal["AT_ORIGIN"] = "AT_ORIGIN"
     monitor_minutes: int = Field(default=20, ge=1, le=20)
     continuous: bool = False
+    monitoring_consent: bool | None = None
     observed_at: float | None = Field(default=None, allow_inf_nan=False)
 
 
@@ -79,6 +82,37 @@ class CheckIn(Input):
     platform_stop_id: str | None = None
     observed_at: float | None = Field(default=None, allow_inf_nan=False)
     observation_id: UUID | None = None
+
+
+class ObservationEvent(Input):
+    event_id: UUID
+    route_version: int = Field(ge=1)
+    observed_at: float = Field(ge=0, allow_inf_nan=False)
+    recorded_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    source: Literal[
+        "IOS_BACKGROUND_LOCATION", "IOS_FOREGROUND_LOCATION",
+        "RIDER_CONFIRMATION", "PERMISSION_STATUS", "LEGACY_CHECKIN",
+    ]
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    horizontal_accuracy_meters: float | None = Field(default=None, ge=0, le=50000, allow_inf_nan=False)
+    speed_meters_per_second: float | None = Field(default=None, ge=0, le=150, allow_inf_nan=False)
+    course_degrees: float | None = Field(default=None, ge=0, le=360, allow_inf_nan=False)
+    reduced_accuracy: bool = False
+    permission_revoked: bool = False
+    buffer_overflow: bool = False
+    station_stop_id: str | None = Field(default=None, max_length=64)
+    platform_stop_id: str | None = Field(default=None, max_length=64)
+    reported_line: str | None = Field(default=None, max_length=16)
+    reported_direction: Literal["N", "S"] | None = None
+    confirmation_declined: bool = False
+
+
+class ObservationBatch(Input):
+    observations: list[ObservationEvent] = Field(min_length=1, max_length=100)
+
+
+MAX_OBSERVATION_REQUEST_BYTES = 65_536
 
 
 class Action(Input):
@@ -232,9 +266,9 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                 device_tokens.pop(owner_id, None)
             store.finish_push(trip_id, family, status)
 
-    def run_shadow(snapshot):
+    def run_shadow(snapshot, observations):
         try:
-            reason, feeds = evaluate_shadow(snapshot, clock, evidence, refresh)
+            reason, feeds = evaluate_shadow(snapshot, clock, evidence, refresh, observations=observations)
         except (NetworkError, OSError, ValueError, RuntimeError):
             reason, feeds = "EVIDENCE_UNAVAILABLE", []
             snapshot["evaluation"] = None
@@ -248,6 +282,12 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
             current.update(platforms=snapshot["platforms"], state_expires=snapshot["state_expires"])
             if segments := snapshot.get("directional_segments"):
                 current["directional_segments"] = segments
+            if snapshot.get("inferred_state"):
+                current["inferred_state"] = snapshot["inferred_state"]
+                current["tracker_checkpoint"] = snapshot.get("tracker_checkpoint")
+                current["physical_state"] = snapshot.get("physical_state")
+                if not current.get("permission_revoked"):
+                    current["state"] = snapshot["state"]
             expired = pause_reason(current, cutoff)
             snapshot["evaluation"] = None if expired else snapshot.get("evaluation")
             reason = expired or reason
@@ -267,7 +307,8 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                         logger.error("Shadow evaluation failed type=%s", type(job.exception()).__name__)
             for identifier, trip in trips.items():
                 if trip.get("continuous") and identifier not in jobs and clock() < trip["expires"]:
-                    jobs[identifier] = executor.submit(run_shadow, deepcopy(trip))
+                    observations = store.load_observations(identifier)
+                    jobs[identifier] = executor.submit(run_shadow, deepcopy(trip), observations)
             shadow_jobs = list(jobs.values())
             store.purge(clock())
             for identifier, candidate in list(sets.items()):
@@ -360,6 +401,25 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
             return dict(persisted, evaluation=None, request=None)
         raise HTTPException(404, "TRIP_NOT_FOUND")
 
+    def _confirmation_prompt(trip):
+        if (not trip.get("continuous") or trip.get("confirmation_dismissed")
+                or trip.get("permission_revoked")):
+            return None
+        inferred = trip.get("inferred_state")
+        if (not inferred or inferred["rider_phase"] not in {"BOARDING_UNCERTAIN", "POSSIBLY_RIDING"}
+                or inferred["physical_occupancy_established"]
+                or inferred["boarding_evidence"] == "RIDER_BOARDED_CONFIRMATION"):
+            return None
+        intended = [item for item in inferred.get("plausible_trains", []) if item.get("on_intended_route")]
+        choices = {(item["line"], item.get("direction")) for item in intended}
+        if len(choices) != 1:
+            return None
+        line, direction = next(iter(choices))
+        dir_label = "Northbound" if direction == "N" else "Southbound" if direction == "S" else ""
+        prefix = f"{dir_label} " if dir_label else ""
+        return {"leg_index": 0, "line": line, "direction": direction,
+                "label": f"Boarded the {prefix}{line} train?"}
+
     def state(trip):
         status = trip["state"]
         if status not in {"STOPPED", "COMPLETED"}:
@@ -376,10 +436,17 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                 reason = "TRIP_ENDED"
             health = ("ENDED" if lifecycle != "ACTIVE" else
                       "EVALUATING" if reason in {"AWAITING_EVALUATION", "EVALUATED"} else
-                      "PAUSED" if reason in {"RIDER_EVIDENCE_EXPIRED", "RIDER_PHASE_UNSUPPORTED"} else "DEGRADED")
+                      "PAUSED" if reason in {
+                          "RIDER_EVIDENCE_EXPIRED", "RIDER_PHASE_UNSUPPORTED",
+                          "ON_TRAIN_COMPARISON_PENDING_4B", "RIDER_PERMISSION_REVOKED",
+                      } else "DEGRADED")
         return {"lifecycle": lifecycle, "rider_phase": status if lifecycle == "ACTIVE" else None,
+                "physical_state": trip.get("physical_state") if lifecycle == "ACTIVE" else "ENDED",
                 "monitoring_health": health, "monitoring_reason": reason,
                 "observation_revision": trip.get("revision"),
+                "monitoring_consent": trip.get("monitoring_consent"),
+                "inferred_state": trip.get("inferred_state"),
+                "confirmation_prompt": _confirmation_prompt(trip) if lifecycle == "ACTIVE" else None,
                 "trip_id": trip["id"], "reference_id": trip["reference_id"],
                 "route_version": trip["version"], "state": status,
                 "waiting_platform": trip.get("platforms", {}).get(trip["reference_id"]),
@@ -574,6 +641,8 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
             if key and departure and now >= _epoch(departure):
                 raise HTTPException(410, "REFERENCE_DEPARTED")
             continuous = body.continuous and not body.preview
+            if continuous and body.monitoring_consent is False:
+                raise HTTPException(422, "MONITORING_CONSENT_REQUIRED")
             if continuous and (body.observed_at is None or not now - 60 < body.observed_at <= now + 5):
                 raise HTTPException(422, "FRESH_ORIGIN_REQUIRED")
             observed_at = min(now, body.observed_at) if continuous else now
@@ -583,7 +652,9 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                         version=1, state=body.state, state_expires=observed_at + 60,
                         evidence_expires=found["expires"],
                         expires=now + (duration if continuous else 60 * body.monitor_minutes),
-                        continuous=continuous, revision=0, observed_at=observed_at,
+                        continuous=continuous, revision=0, observed_at=observed_at, created_at=now,
+                        monitoring_consent=(True if body.monitoring_consent is None else body.monitoring_consent) if continuous else False,
+                        permission_revoked=False, confirmation_dismissed=False,
                         watch_lines=route_ids(found["request"]),
                         destination_id=found["request"]["destination"]["id"],
                         selected_pattern=service_pattern(route),
@@ -636,12 +707,121 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                 trip["expires"] = now
             store.save(trip)
             if trip.get("continuous"):
+                if body.state == "WAITING":
+                    event = {"event_id": str(body.observation_id or uuid4()), "route_version": trip["version"],
+                             "observed_at": observed_at, "received_at": now, "source": "LEGACY_CHECKIN",
+                             "state": "WAITING", "platform_stop_id": body.platform_stop_id}
+                    digest = hashlib.sha256(json.dumps(event, sort_keys=True).encode()).hexdigest()
+                    store.record_observations(trip, [{
+                        "event_id": event["event_id"], "route_version": trip["version"],
+                        "observed_at": observed_at, "received_at": now, "source": "LEGACY_CHECKIN",
+                        "payload_hash": digest, "body": event,
+                    }])
                 return state(trip)
             try:
                 refresh(trip)
             except (NetworkError, OSError, ValueError, RuntimeError):
                 pass
             return state(trip)
+
+    @app.post("/v2/trips/{identifier}/observations", response_model=ObservationAck)
+    async def ingest_observations(identifier: str, request: Request, authorization: str | None = Header(None)):
+        account = owner(authorization)
+        content_length = request.headers.get("content-length")
+        if content_length and content_length.isdigit() and int(content_length) > MAX_OBSERVATION_REQUEST_BYTES:
+            raise HTTPException(413, "PAYLOAD_TOO_LARGE")
+        raw_bytes = await request.body()
+        if len(raw_bytes) > MAX_OBSERVATION_REQUEST_BYTES:
+            raise HTTPException(413, "PAYLOAD_TOO_LARGE")
+        try:
+            payload = json.loads(raw_bytes)
+        except ValueError:
+            raise HTTPException(400, "INVALID_JSON") from None
+        try:
+            batch = ObservationBatch.model_validate(payload)
+        except PydanticValidationError:
+            raise HTTPException(422, "INVALID_REQUEST") from None
+
+        with store.lock:
+            trip = load(identifier, account)
+            now = clock()
+            if not trip.get("continuous") or not trip.get("monitoring_consent"):
+                raise HTTPException(409, "MONITORING_CONSENT_REQUIRED")
+            if now >= trip["expires"] or trip["state"] in {"STOPPED", "COMPLETED", "EXPIRED"}:
+                raise HTTPException(410, "TRIP_ENDED")
+            accepted, duplicates, rejected, rows = [], [], [], []
+            seen_in_batch = {}
+            for event in batch.observations:
+                eid = str(event.event_id)
+                data = event.model_dump(mode="json")
+                canonical_body = {k: v for k, v in data.items() if k != "event_id"}
+                digest = hashlib.sha256(json.dumps(canonical_body, sort_keys=True).encode()).hexdigest()
+                if eid in seen_in_batch:
+                    if seen_in_batch[eid] == digest:
+                        duplicates.append(eid)
+                    else:
+                        rejected.append(ObservationRejected(event_id=eid, reason="CONFLICTING_DUPLICATE_EVENT"))
+                    continue
+                seen_in_batch[eid] = digest
+                existing_hash = store.observation_hash(trip["id"], eid)
+                if existing_hash is not None:
+                    if existing_hash == digest:
+                        duplicates.append(eid)
+                    else:
+                        rejected.append(ObservationRejected(event_id=eid, reason="CONFLICTING_DUPLICATE_EVENT"))
+                    continue
+                if event.route_version != trip["version"]:
+                    rejected.append(ObservationRejected(event_id=eid, reason="ROUTE_VERSION_MISMATCH"))
+                    continue
+                if event.observed_at > now + 15 or event.observed_at < trip.get("created_at", 0) - 300:
+                    rejected.append(ObservationRejected(event_id=eid, reason="INVALID_OBSERVATION_TIME"))
+                    continue
+                if event.source in {"IOS_BACKGROUND_LOCATION", "IOS_FOREGROUND_LOCATION"} and (
+                        event.latitude is None or event.longitude is None):
+                    rejected.append(ObservationRejected(event_id=eid, reason="MISSING_COORDINATES"))
+                    continue
+                if event.source == "RIDER_CONFIRMATION" and not event.confirmation_declined and not event.reported_line:
+                    rejected.append(ObservationRejected(event_id=eid, reason="MISSING_LINE_CONFIRMATION"))
+                    continue
+                stored = dict(data, event_id=eid, received_at=now)
+                rows.append({
+                    "event_id": eid, "route_version": event.route_version,
+                    "observed_at": event.observed_at, "received_at": now,
+                    "source": event.source, "payload_hash": digest, "body": stored,
+                })
+                accepted.append(eid)
+
+            if rows:
+                trip["revision"] = trip.get("revision", 0) + 1
+                trip["last_received_at"] = now
+                max_obs_at = max(row["observed_at"] for row in rows)
+                if max_obs_at > trip.get("observed_at", 0):
+                    trip["observed_at"] = min(now, max_obs_at)
+                    if not trip.get("permission_revoked"):
+                        trip["state_expires"] = max(trip.get("state_expires", 0), trip["observed_at"] + 90)
+                if any(row["body"].get("permission_revoked") for row in rows):
+                    trip["permission_revoked"] = True
+                    trip["state"] = "UNKNOWN"
+                    trip["physical_state"] = "UNKNOWN_OR_DIVERGED"
+                    trip["evaluation"] = None
+                    trip["monitor_reason"] = "RIDER_PERMISSION_REVOKED"
+                if any(row["source"] == "RIDER_CONFIRMATION" and row["body"].get("confirmation_declined") for row in rows):
+                    trip["confirmation_dismissed"] = True
+                trip["pending"] = True
+                if not trip.get("permission_revoked"):
+                    trip["monitor_reason"] = "AWAITING_EVALUATION"
+                store.record_observations(trip, rows)
+            projected = state(trip)
+            return {
+                "accepted": accepted,
+                "duplicates": duplicates,
+                "rejected": rejected,
+                "observation_revision": trip.get("revision", 0),
+                "lifecycle": projected["lifecycle"],
+                "rider_phase": projected["rider_phase"],
+                "monitoring_health": projected["monitoring_health"],
+                "monitoring_reason": projected["monitoring_reason"],
+            }
 
     @app.post("/v2/trips/{identifier}/recommendations/{recommendation}/actions", response_model=TripState)
     def act(identifier: str, recommendation: str, body: Action, authorization: str | None = Header(None)):
@@ -687,8 +867,10 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
     def end(identifier: str, authorization: str | None = Header(None)):
         with store.lock:
             trip = load(identifier, owner(authorization))
-            trip.update(state="STOPPED", expires=min(clock(), trip["expires"]), evaluation=None)
+            trip.update(state="STOPPED", expires=min(clock(), trip["expires"]), evaluation=None,
+                        tracker_checkpoint=None, inferred_state=None, physical_state="ENDED")
             store.save(trip)
+            store.delete_observations(identifier)
             trips.pop(identifier, None)
             return state(trip)
 

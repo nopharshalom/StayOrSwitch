@@ -1,6 +1,6 @@
 # StayOrSwitch service
 
-Use Python 3.13 with working SSL and LZMA. Run these commands at the repository root.
+Use Python 3.13 (in this checkout installed under `.venv311`; `.venv` contains Python 3.15) with working SSL and LZMA. Run these commands at the repository root.
 
 ```sh
 python3.13 -m venv .venv
@@ -140,9 +140,10 @@ sqlite3 backend/local/trips.sqlite3 'SELECT json_extract(body, "$.reason"), coun
    `STAYORSWITCH_LOCAL_PILOT` unset for this endpoint. Keep the existing
    pilot credential in Keychain.
 4. On the iPhone, turn off Wi-Fi with Tailscale connected. In Safari verify
-   the hostname's `/health` first. The app must still authenticate.
-   Verify a current-location trip stays listed after reopening the app and
-   that Stop clears it on the server. Test the offline demo independently.
+   the hostname's `/health` first (`{"status":"ok"}` verified on
+   `https://rahuls-macbook-pro.tailaea7ff.ts.net`). Authenticated app access,
+   current-location trip restoration across app reopen, **Stop monitoring**,
+   and the offline demo still require separate physical-device verification.
 5. Run only one pilot process per database. Shut down the old LAN process
    before switching the phone to the Tailscale service. Verify Mac egress
    against the Google keys' allowlist before provider traffic, since
@@ -151,3 +152,25 @@ sqlite3 backend/local/trips.sqlite3 'SELECT json_extract(body, "$.reason"), coun
 [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) is
 private to tailnet identities. Local HTTPS with the pilot CA is still
 available for LAN development.
+
+### Milestone 4A observation ingestion & tracker state
+
+- `POST /v2/trips/{trip_id}/observations` ingests up to 100 `ObservationEvent`
+  records per request (max 65,536 bytes), requires `monitoring_consent: true` on
+  continuous trips, and returns per-event `accepted`, `duplicates`, and
+  `rejected` (`permanent: true`) lists so malformed or wrong-version items are
+  never retried indefinitely.
+- `trip_observations` stores deduplicated events keyed by `(trip_id, event_id)`
+  with payload digests (`CONFLICTING_DUPLICATE_EVENT` on mismatch) and
+  server-assigned `received_at` timestamps distinct from device `observed_at`.
+  Delayed observations update `inferred_state` with `is_reconstruction: true`
+  and `retroactive_advice_blocked: true` without rewriting prior live advice.
+- Stopping or superseding a trip deletes rows from `trip_observations`, and
+  `purge()` drops records 24 hours after `expires` or `received_at`. Note that
+  SQLite WAL deletion is logical until WAL pages are checkpointed/overwritten.
+- `LiveEvidence` retains a bounded in-memory train-snapshot ring buffer (90
+  minutes, max 120 deduplicated frames per feed group) for gap inference. On
+  backend restart, `tracker_checkpoint` and `trip_observations` restore from
+  SQLite while missing pre-restart historical feed frames are flagged explicitly
+  (`HISTORICAL_SNAPSHOTS_UNAVAILABLE`) rather than filled from newer feeds.
+- Raw GPS coordinates are excluded from `shadow_traces` and application logs.

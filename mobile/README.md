@@ -72,6 +72,10 @@ From `mobile`, run the Swift checks on a Mac with Xcode selected.
 swiftc modules/demo-decisions/ios/DemoTripStore.swift \
   modules/demo-decisions/tests/main.swift -o /tmp/stayorswitch-native-tests
 /tmp/stayorswitch-native-tests
+
+swiftc modules/trip-location/ios/TripLocationStore.swift \
+  modules/trip-location/tests/main.swift -o /tmp/stayorswitch-location-tests
+/tmp/stayorswitch-location-tests
 ```
 
 Google Maps can show an options list first. Capture that screen and the screen
@@ -137,8 +141,34 @@ infer boarding from a Maps launch. Manual-origin previews stay hypothetical.
 The offline Times Square demo is available independently of the live pilot.
 
 When reusing a generated iOS workspace, verify that `ios/Podfile.lock`
-includes `ExpoCrypto`, `ExpoLocation`, and `ExpoSplashScreen`. If the
-workspace predates live search or branding, regenerate it with
-`npx expo prebuild --platform ios` and rebuild before installing the
-Release. A successful Xcode compile alone does not detect missing
-JavaScript-facing Expo modules.
+includes `ExpoCrypto`, `ExpoLocation`, `ExpoSplashScreen`, `DemoDecisions`, and
+`TripLocation`. If the workspace predates live search, branding, or Milestone 4A
+location buffering, regenerate it with `npx expo prebuild --platform ios --clean`
+and rebuild before installing the Release. A successful Xcode compile alone does
+not detect missing JavaScript-facing Expo modules.
+
+### Milestone 4A trip-scoped location & buffering
+
+- **Authorization & lifecycle:** Uses `WhenInUse` permission paired with
+  `UIBackgroundModes: ["location"]` and iOS 17+ `CLBackgroundActivitySession`
+  started while StayOrSwitch is foregrounded before opening Google Maps.
+  No `Always` authorization is requested. User force-quit terminates
+  `CLBackgroundActivitySession` per iOS rules; cold relaunch reconciles buffered
+  observations and pending stops against `GET /v2/trips/{trip_id}`.
+- **Protected storage & credentials:** Pending observations persist in
+  `Application Support/StayOrSwitch/trip-observations.json` with
+  `.completeFileProtectionUntilFirstUserAuthentication` (capped at 400 events
+  with explicit `buffer_overflow` gap marking). The active upload bearer token
+  is stored in Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and
+  cleared on stop, expiry, or `401`. Temporary upload files are deleted after
+  background `URLSession` completion or cancellation.
+- **Local-first stop & consent:** **Stop monitoring** halts Core Location and
+  purges buffered coordinates immediately even when offline, persisting a
+  pending server-stop request for idempotent `DELETE` reconciliation. Declining
+  trip-scoped consent opens Google Maps without background location or server
+  monitoring. The offline Times Square demo never requests location permissions.
+- **Tailscale cellular check:** With `EXPO_PUBLIC_STAYORSWITCH_API_URL=https://rahuls-macbook-pro.tailaea7ff.ts.net`,
+  Safari on the physical iPhone (Wi-Fi off, cellular data on) verified
+  `GET /health` returning `{"status":"ok"}`. Authenticated app connectivity,
+  trip restoration, **Stop monitoring**, and Milestone 4A physical-device checks
+  remain pending Release installation on the phone.

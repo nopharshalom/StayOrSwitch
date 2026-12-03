@@ -37,6 +37,7 @@ class LiveEvidence:
         self.static_loaded_at = 0
         self.feed_lock = Lock()
         self.snapshots = {}
+        self.train_history = {}
         self.inflight = {}
         self.next_poll = {}
         self.failures = {}
@@ -87,14 +88,48 @@ class LiveEvidence:
         with self.feed_lock:
             return [item for group in groups for item in self.snapshots.get(group, [])]
 
+    def history(self, lines):
+        groups = (*mta.route_feed_ids(lines), mta.ALERTS_FEED_ID)
+        with self.feed_lock:
+            result = []
+            for group in groups:
+                if group == mta.ALERTS_FEED_ID:
+                    result.extend(self.snapshots.get(group, []))
+                else:
+                    result.extend(self.train_history.get(group) or self.snapshots.get(group, []))
+            return result
+
+    def static_data(self):
+        with self.lock:
+            now = time.monotonic()
+            if self.static is None or now - self.static_loaded_at >= 86400:
+                with HttpClient(timeout_seconds=10) as client:
+                    self.static, _ = load_static(self.cache, client)
+                self.static_loaded_at = now
+            return self.static
+
     def _poll(self, group):
         with HttpClient(timeout_seconds=5) as client:
             item = mta.collect_feed(group, client.get)
         with self.feed_lock:
             now = time.time()
+            fetched = _epoch(item["fetched_at"])
             history = self.snapshots.get(group, []) if group == mta.ALERTS_FEED_ID else []
             self.snapshots[group] = [entry for entry in history
                                      if now - _epoch(entry["fetched_at"]) <= 3600] + [item]
+            if group != mta.ALERTS_FEED_ID:
+                existing = [
+                    entry for entry in self.train_history.get(group, [])
+                    if fetched - _epoch(entry["fetched_at"]) <= 5400
+                ]
+                prev = existing[-1] if existing else None
+                same_content = (
+                    prev is not None and prev.get("status") == item.get("status")
+                    and prev.get("sha256") and prev.get("sha256") == item.get("sha256")
+                )
+                if not same_content:
+                    existing.append(item)
+                self.train_history[group] = existing[-120:]
             failures = self.failures.get(group, 0) + 1 if item.get("status") == "MISSING" else 0
             self.failures[group] = failures
             self.next_poll[group] = time.monotonic() + min(120, self.lag * 2 ** min(failures, 2))

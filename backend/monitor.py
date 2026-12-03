@@ -1,13 +1,26 @@
-"""Continuous shadow work. Provider itineraries stay in process memory."""
-from copy import deepcopy
+"""Continuous shadow work and Milestone 4A rider-state tracking.
+
+Provider itineraries stay in process memory. Shadow traces and persisted
+tracker checkpoints exclude raw GPS coordinates.
+"""
 import hashlib
 import json
 
 from stayorswitch.matching import _epoch, _iso
 from stayorswitch.mta import snapshot_status
+from stayorswitch.rider_tracker import advance_tracker
+
+_ON_TRAIN_PHASES = {
+    "NEAR_STATION", "APPROACHING_STATION", "BOARDING_UNCERTAIN",
+    "POSSIBLY_RIDING", "RIDING", "APPROACHING_TRANSFER", "TRANSFERRING",
+}
 
 
 def pause_reason(trip, now):
+    if trip.get("permission_revoked"):
+        return "RIDER_PERMISSION_REVOKED"
+    if trip["state"] in _ON_TRAIN_PHASES:
+        return "ON_TRAIN_COMPARISON_PENDING_4B"
     if trip["state"] not in {"AT_ORIGIN", "WAITING"}:
         return "RIDER_PHASE_UNSUPPORTED"
     if now >= trip["state_expires"]:
@@ -34,7 +47,50 @@ def challengers(value):
     return result
 
 
-def evaluate_shadow(trip, now, evidence, refresh):
+def _feed_summary(snapshots, cutoff):
+    latest = {}
+    for snapshot in sorted(snapshots, key=lambda item: _epoch(item["fetched_at"])):
+        latest[snapshot["feed_id"]] = snapshot
+    return [{"feed_id": item["feed_id"], "fetched_at": item["fetched_at"],
+             "source_updated_at": item.get("source_updated_at"),
+             "status": snapshot_status(item, cutoff)} for item in latest.values()]
+
+
+def evaluate_shadow(trip, now, evidence, refresh, observations=()):
+    # Update rider tracker whenever observation stream or checkpoint exists,
+    # while leaving explicit pre-boarding/legacy check-in flows untouched.
+    watch_lines = trip.get("watch_lines", [])
+    snapshots = evidence.watch(watch_lines) if hasattr(evidence, "watch") else []
+    history = evidence.history(watch_lines) if hasattr(evidence, "history") else snapshots
+    static_data = evidence.static_data() if hasattr(evidence, "static_data") else getattr(evidence, "static", {}) or {}
+    segments = (trip.get("directional_segments") or {}).get(trip["reference_id"], [])
+
+    if (observations or trip.get("tracker_checkpoint")) and trip["state"] not in {"WALKING", "ON_TRAIN", "STOPPED", "COMPLETED", "EXPIRED"}:
+        cutoff_now = now()
+        inferred, checkpoint = advance_tracker(
+            static_data=static_data,
+            snapshots=history,
+            intended_segments=segments,
+            observations=observations,
+            cutoff=cutoff_now,
+            route_context={
+                "trip_id": trip["id"],
+                "destination_id": trip.get("destination_id", ""),
+                "intended_route_id": trip["reference_id"],
+                "route_version": trip["version"],
+                "observation_revision": trip.get("revision", 0),
+                "origin_observed_at": trip.get("observed_at"),
+                "watch_lines": watch_lines,
+            },
+            previous_checkpoint=trip.get("tracker_checkpoint"),
+            reconstruction=False,
+        )
+        trip["inferred_state"] = inferred
+        trip["tracker_checkpoint"] = checkpoint
+        trip["physical_state"] = inferred["physical_state"]
+        if inferred["rider_phase"] not in {"AT_ORIGIN", "WAITING"} or observations:
+            trip["state"] = inferred["rider_phase"]
+
     reason = pause_reason(trip, now())
     if reason is None:
         refresh(trip)
@@ -45,19 +101,10 @@ def evaluate_shadow(trip, now, evidence, refresh):
                       else "STAY_TIMING_UNAVAILABLE")
             feeds = trip.get("monitor_feeds", value["feed_status"])
         else:
-            feeds = []
+            feeds = _feed_summary(snapshots, _iso(now()))
     else:
         trip["evaluation"] = None
-        # Continue observing relevant public feeds during the session, even when
-        # the rider's remaining route cannot safely be scored.
-        snapshots = evidence.watch(trip["watch_lines"]) if hasattr(evidence, "watch") else []
-        cutoff = _iso(now())
-        latest = {}
-        for snapshot in sorted(snapshots, key=lambda item: _epoch(item["fetched_at"])):
-            latest[snapshot["feed_id"]] = snapshot
-        feeds = [{"feed_id": item["feed_id"], "fetched_at": item["fetched_at"],
-                  "source_updated_at": item.get("source_updated_at"),
-                  "status": snapshot_status(item, cutoff)} for item in latest.values()]
+        feeds = _feed_summary(snapshots, _iso(now()))
     return reason or "EVIDENCE_UNAVAILABLE", feeds
 
 
@@ -66,8 +113,27 @@ def trace_for(trip, reason, feeds, cutoff):
     row = {
         "cutoff": _iso(cutoff), "route_version": trip["version"],
         "observation_revision": trip["revision"], "rider_phase": trip["state"],
+        "physical_state": trip.get("physical_state"),
         "reason": reason, "feed_status": feeds, "journey_kind": "registered",
     }
+    inferred = trip.get("inferred_state")
+    if inferred:
+        # Keep raw GPS coordinates out of shadow_traces; record only discretized summaries.
+        row["rider_inference"] = {
+            "physical_state": inferred["physical_state"],
+            "occupancy_confidence": inferred["occupancy_confidence"],
+            "boarding_evidence": inferred["boarding_evidence"],
+            "physical_occupancy_established": inferred["physical_occupancy_established"],
+            "singleton_compatible_train_id": inferred["singleton_compatible_train_id"],
+            "confirmed_train_id": inferred["confirmed_train_id"],
+            "plausible_train_ids": [item["canonical_id"] for item in inferred["plausible_trains"]],
+            "still_waiting_plausible": inferred["still_waiting_plausible"],
+            "off_plan_plausible": inferred["off_plan_plausible"],
+            "broad_ambiguity": inferred["broad_ambiguity"],
+            "is_reconstruction": inferred["is_reconstruction"],
+            "retroactive_advice_blocked": inferred["retroactive_advice_blocked"],
+            "abstention_reasons": inferred["abstention_reasons"],
+        }
     if value:
         for key in ("cutoff", "reference_id", "profile_seal", "raw_estimates_seconds",
                     "adjusted_estimates_seconds", "historical_endpoint_counts",
@@ -75,7 +141,7 @@ def trace_for(trip, reason, feeds, cutoff):
             row[key] = value[key]
         row["notification_challengers"] = challengers(value)
     fingerprint = hashlib.sha256(json.dumps(
-        {key: value for key, value in row.items() if key != "cutoff"},
+        {key: val for key, val in row.items() if key != "cutoff"},
         sort_keys=True,
     ).encode()).hexdigest()
     return fingerprint, row

@@ -141,6 +141,50 @@ is foregrounded.
   verification. Live rider advice and remote notifications are disabled.
 
 The frozen October model and November research evidence remain the evaluation
-baseline. The next slice is trip-scoped rider observations and a supervised
-train-hypothesis tracker, followed by an occupied-train remaining-journey
-comparison. No ordinary rider release has been validated.
+baseline.
+
+## Milestone 4A rider-state tracking & Tailscale transition
+
+- **Git checkpoint:** Complete Milestone 3A implementation was preserved on
+  local branch `milestone-3a` (`85401c4`), leaving `main` untouched at
+  `226e422`. Milestone 4A work is on branch `milestone-4a`.
+- **Tailscale Serve status:** The old LAN pilot (`PID 59279`) was stopped and
+  replaced by `backend.local_pilot --behind-tailscale --port 8444` listening on
+  `http://127.0.0.1:8444` (`/health` 200, `/v2/session` 401 unauthenticated /
+  200 authenticated). Private Tailscale Serve (`https://rahuls-macbook-pro.tailaea7ff.ts.net`,
+  tailnet-only) is enabled and proxying `http://127.0.0.1:8444`. On the
+  physical iPhone with Wi-Fi disabled and cellular data enabled, Safari verified
+  `GET /health` returning `{"status":"ok"}`. Authenticated app connectivity,
+  trip restoration, **Stop monitoring**, signed device Release installation,
+  and offline Times Square demo regression over cellular remain pending
+  physical-device verification.
+- **Conservative rider-state tracker (`algo/stayorswitch/rider_tracker.py`):**
+  Maintains plausible tracked trains, shared-track alternatives, `still_waiting`,
+  `missed_departure`, and `off_plan_or_unknown` hypotheses. Distinguishes
+  `NEAR_STATION` / `POSSIBLY_INSIDE_STATION` from verified `WAITING_PLATFORM`,
+  separates `singleton_compatible_train_id` from `confirmed_train_id`, retains
+  ambiguity across underground gaps and feed disappearance, enforces causal
+  live-vs-reconstruction boundaries for delayed observations, and exposes the
+  Milestone 4B `InferredJourneyState` interface.
+- **Backend observation ingestion (`POST /v2/trips/{id}/observations`):**
+  Enforces trip ownership, active lifecycle, explicit `monitoring_consent`,
+  65,536-byte request ceiling, 100-event batch ceiling, `route_version`,
+  per-event ACK/duplicate/permanent-rejection responses, transactional SQLite
+  `trip_observations` storage with logical deletion on stop/supersession, and a
+  bounded 90-minute deduplicated train-snapshot ring buffer (`LiveEvidence`).
+- **Native iOS `TripLocation` & consumer UI:** Uses `WhenInUse` authorization
+  with `UIBackgroundModes: ["location"]`, iOS 17+ `CLBackgroundActivitySession`
+  started while foregrounded before opening Google Maps, protected durable file
+  buffering (`.completeFileProtectionUntilFirstUserAuthentication`),
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` Keychain credential access,
+  background `URLSession` batch uploads, offline immediate stop + pending-stop
+  sync, local expiry enforcement, explicit trip-scoped monitoring consent (with
+  non-monitored Maps fallback), and optional in-app boarding confirmation.
+- **Verification boundary:** All automated Python (`algo`, `data`, `backend`),
+  contract (`openapi-v2.json` + 14 fixtures), Swift (`DemoTripStore` +
+  `TripLocationStore`), Expo lint/typecheck/tests, Release JS bundle,
+  simulator Release build, and `generic/platform=iOS` arm64 compile checks
+  passed using synthetic/controlled inputs. Signed device Release installation,
+  cellular Tailscale acceptance, and live NYC subway rides remain physical
+  verification steps (and do not validate real-world train-ID accuracy yet). Live
+  rider advice and remote push remain disabled.

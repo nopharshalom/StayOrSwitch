@@ -142,6 +142,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/trips/{identifier}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ingest Observations */
+        post: operations["ingest_observations_v2_trips__identifier__observations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/trips/{identifier}/recommendations/{recommendation}/actions": {
         parameters: {
             query?: never;
@@ -296,6 +313,20 @@ export interface components {
             /** Shared Incident Alternatives */
             shared_incident_alternatives: string[];
         };
+        /** ConfirmationPrompt */
+        ConfirmationPrompt: {
+            /** Direction */
+            direction?: ("N" | "S") | null;
+            /** Label */
+            label: string;
+            /**
+             * Leg Index
+             * @default 0
+             */
+            leg_index: number;
+            /** Line */
+            line: string;
+        };
         /** Endpoint */
         Endpoint: {
             /** Label */
@@ -381,6 +412,118 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HypothesisReachableStation */
+        HypothesisReachableStation: {
+            /** Max Arrival At */
+            max_arrival_at?: string | null;
+            /** Min Arrival At */
+            min_arrival_at?: string | null;
+            /** Station Family Id */
+            station_family_id: string;
+            /** Stop Id */
+            stop_id: string;
+            /**
+             * Timing Known
+             * @default false
+             */
+            timing_known: boolean;
+        };
+        /** InferredJourneyState */
+        InferredJourneyState: {
+            /** Abstention Reasons */
+            abstention_reasons: string[];
+            /** Boarding Evidence */
+            boarding_evidence: string;
+            /**
+             * Broad Ambiguity
+             * @default false
+             */
+            broad_ambiguity: boolean;
+            /** Confirmed Train Id */
+            confirmed_train_id?: string | null;
+            /** Decision Cutoff */
+            decision_cutoff: string;
+            /**
+             * Delayed Observation Count
+             * @default 0
+             */
+            delayed_observation_count: number;
+            /** Destination Id */
+            destination_id: string;
+            /** Direction */
+            direction?: ("N" | "S") | null;
+            /**
+             * Evidence Quality
+             * @enum {string}
+             */
+            evidence_quality: "CONFIRMED" | "PARTIAL" | "DEGRADED" | "REVOKED";
+            /** Intended Route Id */
+            intended_route_id: string;
+            /**
+             * Is Reconstruction
+             * @default false
+             */
+            is_reconstruction: boolean;
+            /** Missed Departure Plausible */
+            missed_departure_plausible: boolean;
+            /** Observation Received At */
+            observation_received_at?: string | null;
+            /** Observation Revision */
+            observation_revision: number;
+            /**
+             * Occupancy Confidence
+             * @enum {string}
+             */
+            occupancy_confidence: "NONE" | "AMBIGUOUS" | "CONFIRMED_TRAIN" | "OFF_PLAN";
+            /** Off Plan Plausible */
+            off_plan_plausible: boolean;
+            /** Physical Occupancy Established */
+            physical_occupancy_established: boolean;
+            /**
+             * Physical State
+             * @enum {string}
+             */
+            physical_state: "CONFIRMED_ORIGIN" | "APPROACHING_STATION" | "POSSIBLY_INSIDE_STATION" | "WAITING_PLATFORM" | "BOARDING_UNCERTAIN" | "POSSIBLY_RIDING" | "RIDING_CONFIRMED" | "APPROACHING_TRANSFER" | "TRANSFERRING" | "UNKNOWN_OR_DIVERGED" | "ENDED";
+            /** Plausible Trains */
+            plausible_trains: components["schemas"]["TrainHypothesisSummary"][];
+            /** Reconstruction Cutoff */
+            reconstruction_cutoff?: string | null;
+            /**
+             * Retroactive Advice Blocked
+             * @default false
+             */
+            retroactive_advice_blocked: boolean;
+            /** Rider Evidence Expires At */
+            rider_evidence_expires_at?: string | null;
+            /** Rider Observed At */
+            rider_observed_at?: string | null;
+            /** Rider Phase */
+            rider_phase: string;
+            /** Route Version */
+            route_version: number;
+            /** Schema Version */
+            schema_version: string;
+            /** Service Pattern Stops */
+            service_pattern_stops: string[];
+            /** Singleton Compatible Train Id */
+            singleton_compatible_train_id?: string | null;
+            /** Stations Reachable By All */
+            stations_reachable_by_all: components["schemas"]["StationReachabilitySummary"][];
+            /** Stations Reachable By Some */
+            stations_reachable_by_some: components["schemas"]["StationReachabilitySummary"][];
+            /** Still Waiting Plausible */
+            still_waiting_plausible: boolean;
+            /** Transit Evidence Expires At */
+            transit_evidence_expires_at?: string | null;
+            /** Transit Fetched At */
+            transit_fetched_at?: string | null;
+            /** Transit Source At */
+            transit_source_at?: string | null;
+            /** Unknown Plausible */
+            unknown_plausible: boolean;
+            /** Unobserved Train Plausible */
+            unobserved_train_plausible: boolean;
+        };
         /** Instruction */
         Instruction: {
             /** Direction */
@@ -396,6 +539,40 @@ export interface components {
         Notification: {
             /** Eligible */
             eligible: boolean;
+            /** Reason */
+            reason: string;
+        };
+        /** ObservationAck */
+        ObservationAck: {
+            /** Accepted */
+            accepted: string[];
+            /** Duplicates */
+            duplicates: string[];
+            /**
+             * Lifecycle
+             * @enum {string}
+             */
+            lifecycle: "ACTIVE" | "COMPLETED" | "STOPPED" | "EXPIRED";
+            /** Monitoring Health */
+            monitoring_health?: ("EVALUATING" | "PAUSED" | "DEGRADED" | "ENDED") | null;
+            /** Monitoring Reason */
+            monitoring_reason?: string | null;
+            /** Observation Revision */
+            observation_revision: number;
+            /** Rejected */
+            rejected: components["schemas"]["ObservationRejected"][];
+            /** Rider Phase */
+            rider_phase?: string | null;
+        };
+        /** ObservationRejected */
+        ObservationRejected: {
+            /** Event Id */
+            event_id: string;
+            /**
+             * Permanent
+             * @default true
+             */
+            permanent: boolean;
             /** Reason */
             reason: string;
         };
@@ -479,6 +656,8 @@ export interface components {
              * @default 20
              */
             monitor_minutes: number;
+            /** Monitoring Consent */
+            monitoring_consent?: boolean | null;
             /** Observed At */
             observed_at?: number | null;
             /**
@@ -495,8 +674,74 @@ export interface components {
              */
             state: "AT_ORIGIN";
         };
+        /** StationReachabilitySummary */
+        StationReachabilitySummary: {
+            /** Max Arrival At */
+            max_arrival_at?: string | null;
+            /** Min Arrival At */
+            min_arrival_at?: string | null;
+            /** Station Family Id */
+            station_family_id: string;
+            /** Stop Id */
+            stop_id: string;
+            /** Supporting Hypothesis Ids */
+            supporting_hypothesis_ids: string[];
+            /**
+             * Timing Known
+             * @default false
+             */
+            timing_known: boolean;
+        };
+        /** TrainHypothesisSummary */
+        TrainHypothesisSummary: {
+            /**
+             * Alighting Skipped
+             * @default false
+             */
+            alighting_skipped: boolean;
+            /** Boarding Stop Id */
+            boarding_stop_id: string;
+            /** Canonical Id */
+            canonical_id: string;
+            /** Direction */
+            direction?: ("N" | "S") | null;
+            /** Earliest Arrival At */
+            earliest_arrival_at?: string | null;
+            /** Feasible Stop Indices */
+            feasible_stop_indices: [
+                number,
+                number
+            ];
+            /**
+             * Feed Disappeared
+             * @default false
+             */
+            feed_disappeared: boolean;
+            /** Feed Id */
+            feed_id: string;
+            /** Latest Arrival At */
+            latest_arrival_at?: string | null;
+            /** Line */
+            line: string;
+            /** On Intended Route */
+            on_intended_route: boolean;
+            /** Ordered Stops */
+            ordered_stops: string[];
+            /** Reachable Stations */
+            reachable_stations: components["schemas"]["HypothesisReachableStation"][];
+            /** Shared Track Alternative */
+            shared_track_alternative: boolean;
+            /**
+             * Timing Bounded
+             * @default false
+             */
+            timing_bounded: boolean;
+            /** Trip Id */
+            trip_id?: string | null;
+        };
         /** TripState */
         TripState: {
+            confirmation_prompt?: components["schemas"]["ConfirmationPrompt"] | null;
             evaluation: components["schemas"]["Evaluation"] | null;
             /**
              * Evaluation Status
@@ -506,18 +751,23 @@ export interface components {
             evaluation_status: "pending" | "evaluated" | "unavailable";
             /** Expires At */
             expires_at: string;
+            inferred_state?: components["schemas"]["InferredJourneyState"] | null;
             /**
              * Lifecycle
              * @default ACTIVE
              * @enum {string}
              */
             lifecycle: "ACTIVE" | "COMPLETED" | "STOPPED" | "EXPIRED";
+            /** Monitoring Consent */
+            monitoring_consent?: boolean | null;
             /** Monitoring Health */
             monitoring_health?: ("EVALUATING" | "PAUSED" | "DEGRADED" | "ENDED") | null;
             /** Monitoring Reason */
             monitoring_reason?: string | null;
             /** Observation Revision */
             observation_revision?: number | null;
+            /** Physical State */
+            physical_state?: string | null;
             /**
              * Preview
              * @default false
@@ -535,7 +785,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "AT_ORIGIN" | "WALKING" | "WAITING" | "ON_TRAIN" | "UNKNOWN" | "COMPLETED" | "STOPPED" | "EXPIRED";
+            state: "AT_ORIGIN" | "APPROACHING_STATION" | "NEAR_STATION" | "WALKING" | "WAITING" | "BOARDING_UNCERTAIN" | "POSSIBLY_RIDING" | "RIDING" | "APPROACHING_TRANSFER" | "TRANSFERRING" | "ON_TRAIN" | "DIVERGED" | "UNKNOWN" | "COMPLETED" | "STOPPED" | "EXPIRED";
             /** Trip Id */
             trip_id: string;
             /** User Action */
@@ -894,6 +1144,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TripState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingest_observations_v2_trips__identifier__observations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObservationAck"];
                 };
             };
             /** @description Validation Error */

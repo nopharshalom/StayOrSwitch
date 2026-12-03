@@ -4,8 +4,11 @@ import type { Decision } from './domain';
 export type Candidate = components['schemas']['Candidate'];
 export type CandidateSet = components['schemas']['Candidates'];
 export type Trip = components['schemas']['TripState'];
+export type ObservationAck = components['schemas']['ObservationAck'];
+export type ConfirmationPrompt = components['schemas']['ConfirmationPrompt'];
 
-const base = process.env.EXPO_PUBLIC_STAYORSWITCH_API_URL?.replace(/\/$/, '');
+export const apiBaseUrl = process.env.EXPO_PUBLIC_STAYORSWITCH_API_URL?.replace(/\/$/, '') ?? '';
+const base = apiBaseUrl;
 export const liveConfigured = !!base;
 
 function record(value: unknown): value is Record<string, unknown> {

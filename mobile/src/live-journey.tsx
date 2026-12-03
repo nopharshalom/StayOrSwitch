@@ -4,10 +4,15 @@ import { router, Stack } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Image, Linking, Pressable, Text, TextInput, View } from 'react-native';
-import { api, ApiError, type Candidate, type CandidateSet, type Trip } from './api';
+import { api, apiBaseUrl, ApiError, type Candidate, type CandidateSet, type ConfirmationPrompt, type ObservationAck, type Trip } from './api';
 import type { components } from './contract.generated';
 import { openDirections } from './demo-trip';
 import { internalTools } from './internal';
+import {
+  getNativeTripLocationStatus, markServerStopConfirmed, reconcileNativeTripState,
+  requestTripLocationPermission, startNativeTripLocation, stopNativeTripLocation,
+  watchNativeLocationStatus, type TripLocationStatus,
+} from './trip-location';
 import { Button, Page, styles } from './ui';
 
 type Place = components['schemas']['Place'];
@@ -133,6 +138,8 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
   const [reload, setReload] = useState(0);
   const [recent, setRecent] = useState<string[]>([]);
   const [saved, setSaved] = useState<Preference | null>(null);
+  const [monitoringConsent, setMonitoringConsent] = useState(false);
+  const [nativeStatus, setNativeStatus] = useState<TripLocationStatus | null>(null);
   const guard = useRef(false);
   const locationGeneration = useRef(0);
   const observedAt = useRef(0);
@@ -147,7 +154,13 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
         if (ids) setRecent(JSON.parse(ids) as string[]);
         if (preference) setSaved(JSON.parse(preference) as Preference);
       }).catch(() => {});
-    return () => { active = false; locationGeneration.current += 1; };
+    void getNativeTripLocationStatus().then(status => {
+      if (active && status) setNativeStatus(status);
+    }).catch(() => {});
+    const sub = watchNativeLocationStatus(status => {
+      if (active) setNativeStatus(status);
+    });
+    return () => { active = false; sub.remove(); locationGeneration.current += 1; };
   }, []);
 
   useEffect(() => {
@@ -172,11 +185,13 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
         if (controller.signal.aborted) return;
         setMonitoring(result);
         setMonitorUnavailable(false);
+        void reconcileNativeTripState(result).then(status => { if (status) setNativeStatus(status); }).catch(() => {});
       }).catch(error => {
         if (request !== controller) return;
-        if (error instanceof ApiError && error.status === 404) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 410)) {
           setActiveTripId(null);
           setMonitoring(null);
+          void stopNativeTripLocation(id, true).catch(() => {});
           void SecureStore.deleteItemAsync(activeTripKey).catch(() => {});
         } else setMonitorUnavailable(true);
       }).finally(() => {
@@ -201,19 +216,52 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
     guard.current = true;
     const id = activeTripId;
     setStopping(true);
+    // Stop local collection and clear buffered coordinates immediately even if offline.
+    const stoppedStatus = await stopNativeTripLocation(id, false).catch(() => null);
+    if (stoppedStatus) setNativeStatus(stoppedStatus);
+    setActiveTripId(null);
+    setTripId(current => current === id ? null : current);
+    if (receipt.current) receipt.current = null;
+    await SecureStore.deleteItemAsync(activeTripKey).catch(() => {});
     try {
       const result = await api<Trip>(credential, `/v2/trips/${id}`, 'DELETE');
-      setActiveTripId(null);
-      setTripId(current => current === id ? null : current);
-      if (receipt.current) receipt.current = null;
+      await markServerStopConfirmed(id).catch(() => {});
       setMonitoring(result);
       setMonitorUnavailable(false);
-      await SecureStore.deleteItemAsync(activeTripKey).catch(() => {});
+    } catch {
+      setMonitoring(prev => prev ? { ...prev, lifecycle: 'STOPPED', state: 'STOPPED' } : null);
+      setMessage('Monitoring stopped on this phone. Server stop will sync when reconnected.');
+    } finally {
+      guard.current = false;
+      setStopping(false);
+    }
+  }
+
+  async function answerConfirmation(prompt: ConfirmationPrompt, confirmed: boolean) {
+    if (!activeTripId || !monitoring || guard.current) return;
+    guard.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      await api<ObservationAck>(credential, `/v2/trips/${activeTripId}/observations`, 'POST', {
+        observations: [{
+          event_id: randomUUID(),
+          route_version: monitoring.route_version,
+          observed_at: Date.now() / 1000,
+          recorded_at: Date.now() / 1000,
+          source: 'RIDER_CONFIRMATION',
+          ...(confirmed
+            ? { reported_line: prompt.line, reported_direction: prompt.direction ?? undefined }
+            : { confirmation_declined: true }),
+        }],
+      });
+      const updated = await api<Trip>(credential, `/v2/trips/${activeTripId}`);
+      setMonitoring(updated);
     } catch (error) {
       setMessage(errorText(error));
     } finally {
       guard.current = false;
-      setStopping(false);
+      setBusy(false);
     }
   }
 
@@ -310,13 +358,14 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
     setReload(n => n + 1);
   }
 
-  async function continueInMaps(browser = false) {
+  async function continueInMaps(browser = false, skipMonitoring = false) {
     if (guard.current || !origin || !destination) return;
     guard.current = true;
     setBusy(true);
     setMessage('');
     try {
-      if (!tripId && selected && candidates?.candidate_set_id) {
+      const registerTrip = !tripId && selected && candidates?.candidate_set_id && (manual || (!skipMonitoring && monitoringConsent));
+      if (registerTrip && selected && candidates?.candidate_set_id) {
         const fingerprint = candidates.candidate_set_id + ':' + selected.id;
         const departure = Date.parse(selected.first_departure_at ?? '');
         if (!manual && receipt.current?.fingerprint !== fingerprint && Date.now() - observedAt.current > 60_000) {
@@ -329,11 +378,19 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
           refreshCandidates();
           return;
         }
+        if (!manual) {
+          const permitted = await requestTripLocationPermission();
+          if (!permitted) {
+            setMessage('Location permission is off. Enable When In Use access to monitor, or open Maps without monitoring.');
+            return;
+          }
+        }
         if (receipt.current?.fingerprint !== fingerprint) receipt.current = { fingerprint, key: randomUUID() };
         const trip = await api<Trip>(credential, '/v2/trips', 'POST', {
           candidate_set_id: candidates.candidate_set_id, selected_route_id: selected.id,
           preview: manual, idempotency_key: receipt.current.key,
-          continuous: !manual, observed_at: manual ? undefined : observedAt.current / 1000,
+          continuous: !manual, monitoring_consent: !manual ? monitoringConsent : false,
+          observed_at: manual ? undefined : observedAt.current / 1000,
         });
         if (trip.reference_id !== selected.id) throw Error('The route changed. Search again.');
         setTripId(trip.trip_id);
@@ -342,6 +399,16 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
           setMonitoring(trip);
           setMonitorUnavailable(false);
           await SecureStore.setItemAsync(activeTripKey, trip.trip_id).catch(() => {});
+          if (apiBaseUrl) {
+            const locStatus = await startNativeTripLocation({
+              tripId: trip.trip_id,
+              routeVersion: trip.route_version,
+              apiBaseUrl,
+              token: credential,
+              expiresAtIso: trip.expires_at,
+            }).catch(() => null);
+            if (locStatus) setNativeStatus(locStatus);
+          }
         }
       }
       try {
@@ -443,9 +510,21 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
           ? ` · ${Math.ceil(route.planned_seconds / 60)} min` : '')}
           onPress={() => { setSelected(route); setAlternatives(false); }} />)}
       {candidates && !selected && <Text style={styles.body}>StayOrSwitch cannot evaluate these directions.</Text>}
-      {origin && destination && (selected || candidates) &&
-        <Button label={mapsFailed ? 'Retry Google Maps' : selected ? 'Continue in Google Maps' : 'Open directions only'}
-          disabled={busy || loading} onPress={() => void continueInMaps()} />}
+      {origin && destination && !manual && selected && !tripId && <View style={styles.card}>
+        <Text style={styles.strong}>Trip-scoped location monitoring</Text>
+        <Text style={styles.body}>
+          Uses When In Use location while Google Maps is open to infer subway progress for this trip only. Stops automatically when you stop or the trip ends.
+        </Text>
+        <Button secondary label={monitoringConsent ? 'Monitoring consent granted (tap to decline)' : 'Allow monitoring for this trip'}
+          disabled={busy || loading} onPress={() => setMonitoringConsent(value => !value)} />
+      </View>}
+      {origin && destination && (selected || candidates) && (
+        (!manual && selected && !tripId && !monitoringConsent)
+          ? <Button label={mapsFailed ? 'Retry Google Maps' : 'Open Maps without monitoring'}
+              disabled={busy || loading} onPress={() => void continueInMaps(false, true)} />
+          : <Button label={mapsFailed ? 'Retry Google Maps' : selected ? 'Continue in Google Maps' : 'Open directions only'}
+              disabled={busy || loading} onPress={() => void continueInMaps(false, false)} />
+      )}
       {mapsFailed && <Button secondary label="Open directions in browser" disabled={busy}
         onPress={() => void continueInMaps(true)} />}
       {origin && destination && !candidates && !loading && <Button secondary label="Retry routes"
@@ -470,11 +549,32 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
           monitorUnavailable ? 'Monitoring status unavailable' :
           monitoring?.lifecycle === 'STOPPED' ? 'Monitoring stopped' :
           monitoring?.lifecycle === 'COMPLETED' || monitoring?.lifecycle === 'EXPIRED' ? 'Monitoring ended' :
+          nativeStatus?.permissionRevoked || monitoring?.monitoring_reason === 'RIDER_PERMISSION_REVOKED'
+            ? 'Location permission turned off · monitoring paused' :
+          monitoring?.monitoring_reason === 'ON_TRAIN_COMPARISON_PENDING_4B'
+            ? (monitoring?.rider_phase === 'RIDING' ? 'Riding · pre-boarding alerts paused' :
+               monitoring?.rider_phase === 'POSSIBLY_RIDING' ? 'Possibly riding · train uncertain' :
+               monitoring?.rider_phase === 'BOARDING_UNCERTAIN' ? 'Departure window passed · train uncertain' :
+               monitoring?.rider_phase === 'NEAR_STATION' ? 'Near boarding station' :
+               monitoring?.rider_phase === 'APPROACHING_TRANSFER' ? 'Approaching transfer' :
+               monitoring?.rider_phase === 'TRANSFERRING' ? 'At transfer station' : 'Tracking journey progress') :
           monitoring?.monitoring_health === 'PAUSED' ? 'Waiting for rider evidence' :
           monitoring?.monitoring_reason === 'ROUTE_CONTEXT_UNAVAILABLE' ? 'Confirm a fresh route to resume timing' :
           monitoring?.monitoring_health === 'DEGRADED' ? 'Transit timing temporarily unavailable' :
           monitoring?.monitoring_health === 'EVALUATING' ? 'Checking transit conditions' : 'Checking monitoring status'
         }</Text>
+        {(nativeStatus?.bufferedCount ?? 0) > 0 && (
+          <Text style={styles.body}>{nativeStatus!.bufferedCount} location update(s) buffered for upload</Text>
+        )}
+        {monitoring?.confirmation_prompt && monitoring.lifecycle === 'ACTIVE' && (
+          <View style={{ gap: 8 }}>
+            <Text style={styles.strong}>{monitoring.confirmation_prompt.label}</Text>
+            <Button label="Yes, I boarded" disabled={busy}
+              onPress={() => void answerConfirmation(monitoring.confirmation_prompt!, true)} />
+            <Button secondary label="Not yet / Dismiss" disabled={busy}
+              onPress={() => void answerConfirmation(monitoring.confirmation_prompt!, false)} />
+          </View>
+        )}
         {activeTripId && (!monitoring?.lifecycle || monitoring.lifecycle === 'ACTIVE') &&
           <Button secondary label="Stop monitoring" disabled={stopping || busy} onPress={() => void stopMonitoring()} />}
       </View>}
