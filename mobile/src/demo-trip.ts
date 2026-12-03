@@ -2,7 +2,7 @@ import { IosAuthorizationStatus } from 'expo-notifications/build/NotificationPer
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { requireNativeModule } from 'expo';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import { demoRecommendation, destination, mapsDirections, origin, type DemoTrip } from './demo-journey';
 
@@ -18,12 +18,23 @@ const decisions = requireNativeModule<{
   retry(id: string, browser: boolean): Promise<void>;
   takeProblem(): Promise<string | null>;
   addListener(event: 'onHandoffProblem', listener: () => void): { remove(): void };
+  // Android only. The native host schedules and posts the alert there.
+  schedule(id: string): Promise<boolean>;
+  exactAlarmsAllowed(): Promise<boolean>;
+  openExactAlarmSettings(): Promise<void>;
+  openMaps(url: string, browser: boolean): Promise<void>;
 }>('DemoDecisions');
+const android = Platform.OS === 'android';
 const storageKey = 'consumer-demo-trip-v1';
 
 export function openDirections(from: string, to: string, web = false) {
-  return Linking.openURL(mapsDirections(from, to, web));
+  const url = mapsDirections(from, to, web, Platform.OS);
+  return android ? decisions.openMaps(url, web) : Linking.openURL(url);
 }
+
+/** Android 14+ may deliver the demo alert late unless the user allows Alarms & reminders. */
+export const demoAlarmsExact = () => android ? decisions.exactAlarmsAllowed() : Promise.resolve(true);
+export const openDemoAlarmSettings = () => decisions.openExactAlarmSettings();
 
 let migration: Promise<void> | undefined;
 function migrateTrip() {
@@ -89,7 +100,11 @@ export function startDemoTrip(handoff?: (trip: DemoTrip) => Promise<unknown>) {
     };
     await decisions.replace(JSON.stringify(trip));
     try {
-      if (allowed) {
+      if (allowed && android) {
+        await decisions.schedule(trip.id);
+        trip.scheduled = true;
+        await decisions.markScheduled(trip.id);
+      } else if (allowed) {
         await Notifications.setNotificationCategoryAsync(demoCategory, [
           { identifier: demoStay, buttonTitle: 'Stay on N', options: { opensAppToForeground: false } },
           { identifier: demoSwitch, buttonTitle: 'Switch to 7', options: { opensAppToForeground: true } },

@@ -37,10 +37,11 @@ export function tripStatus(trip: DemoTrip, now = Date.now()) {
   return now >= trip.readyAt ? 'READY' : 'WAITING';
 }
 
-export function mapsDirections(from: string, to: string, web = false) {
+// The comgooglemaps scheme exists only on iOS. Android opens the https link in the Maps app.
+export function mapsDirections(from: string, to: string, web = false, platform = 'ios') {
   const start = encodeURIComponent(from);
   const end = encodeURIComponent(to);
-  return web
+  return web || platform === 'android'
     ? `https://www.google.com/maps/dir/?api=1&origin=${start}&destination=${end}&travelmode=transit`
     : `comgooglemaps://?saddr=${start}&daddr=${end}&directionsmode=transit`;
 }

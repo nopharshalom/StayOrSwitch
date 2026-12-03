@@ -1,8 +1,13 @@
+import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { SofiaSansCondensed_900Black } from '@expo-google-fonts/sofia-sans-condensed';
+import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
+import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useRef } from 'react';
 import { liveConfigured } from '../api';
 import { demoCategory, watchDemoHandoffProblems } from '../demo-trip';
+import { colors, fonts } from '../ui';
 
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
@@ -11,7 +16,17 @@ Notifications.setNotificationHandler({
   },
 });
 
+// Keep the splash only until the bundled fonts load; no artificial delay.
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
 export default function Layout() {
+  const [fontsLoaded, fontError] = useFonts({
+    SofiaSansCondensed_900Black, Inter_400Regular, Inter_600SemiBold, Inter_700Bold,
+  });
+  const fontsReady = fontsLoaded || !!fontError;
+  useEffect(() => {
+    if (fontsReady) void SplashScreen.hideAsync().catch(() => {});
+  }, [fontsReady]);
   const router = useRouter();
   const pathname = usePathname();
   const rootKey = useRootNavigationState()?.key;
@@ -48,6 +63,9 @@ export default function Layout() {
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
     return () => subscription.remove();
   }, [pathname, router]);
-  return <Stack screenOptions={{ headerBackTitle: 'Home', headerTintColor: '#262b28',
-    contentStyle: { backgroundColor: '#f7f6f2' }, headerStyle: { backgroundColor: '#f7f6f2' } }} />;
+  // Fonts are bundled, so this only spans the first frames after launch.
+  if (!fontsReady) return null;
+  return <Stack screenOptions={{ headerBackTitle: 'Home', headerTintColor: colors.ink, headerShadowVisible: false,
+    headerTitleStyle: { fontFamily: fonts.semibold },
+    contentStyle: { backgroundColor: colors.page }, headerStyle: { backgroundColor: colors.page } }} />;
 }

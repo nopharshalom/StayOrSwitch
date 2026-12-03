@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Delivers the 30-second demo alert on time. Android 14+ asks the user to allow it. -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+  <application>
+    <receiver android:name="expo.modules.demodecisions.DemoAlertReceiver" android:exported="false" />
+    <receiver android:name="expo.modules.demodecisions.DemoActionReceiver" android:exported="false" />
+    <!-- Invisible trampoline: records Switch, then opens Google Maps in front of the user. -->
+    <activity
+      android:name="expo.modules.demodecisions.DemoSwitchActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+  </application>
+</manifest>

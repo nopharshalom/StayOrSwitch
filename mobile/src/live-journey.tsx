@@ -172,6 +172,7 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted || permission.ios?.accuracy === "reduced"
+        || permission.android?.accuracy === "coarse"
         || !await Location.hasServicesEnabledAsync()) throw Error();
       const options = { maxAge: 60_000, requiredAccuracy: 100 };
       const location = await Location.getLastKnownPositionAsync(options) ?? await new Promise<Location.LocationObject>(

@@ -12,6 +12,16 @@ test('initial and revised Google Maps links preserve the final destination and t
   }
 });
 
+test('Android directions use the https link with the same endpoints and transit mode', () => {
+  for (const start of [origin, transfer]) {
+    const url = new URL(mapsDirections(start, destination, false, 'android'));
+    assert.equal(url.href, mapsDirections(start, destination, true));
+    assert.equal(url.searchParams.get('origin'), start);
+    assert.equal(url.searchParams.get('destination'), destination);
+    assert.equal(url.searchParams.get('travelmode'), 'transit');
+  }
+});
+
 test('demo answers require the current trip, an open window and no earlier action', () => {
   const trip: DemoTrip = { id: 'current', origin, destination, recommendation: demoRecommendation, readyAt: 30, expiresAt: 150, scheduled: true, action: null };
   assert.equal(canAct(trip, trip.id, 29), false);
