@@ -1,0 +1,106 @@
+# StayOrSwitch for iOS
+
+Install the locked dependencies with `npm ci` in this directory. Use full Xcode 26.4 or later, an installed iOS Simulator runtime, and CocoaPods 1.16.2 or later. On Apple silicon with Homebrew, `brew install cocoapods` installs under `/opt/homebrew/bin`. Verify `command -v pod` and `pod --version` if an older system Ruby installation is also present.
+
+## Run the offline Release build in the simulator
+
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run bundle:ios
+env -u EXPO_PUBLIC_STAYORSWITCH_API_URL -u STAYORSWITCH_APNS_ENVIRONMENT EXPO_NO_DOTENV=1 \
+  npx expo run:ios --configuration Release --no-bundler
+```
+
+Search for **Times Square** on Home, select the result, and review the N route
+from Astoria Blvd. **Continue in Google Maps** confirms the route and schedules
+an iOS notification for about 30 seconds later when alerts are allowed. On a
+simulator without Google Maps, choose **Run demo here** after the launch error
+to exercise native alerts and decisions. For the fixture runner, build with
+`EXPO_PUBLIC_STAYORSWITCH_INTERNAL=1` and open **Developer tools**. It contains
+all 14 contract fixtures and the separately labeled riding simulation.
+
+If Expo reports that the build succeeded and installed the app before failing to activate the simulator window, open **Device Hub** on Xcode 27 and launch **StayOrSwitch** from the simulator Home Screen. With only one simulator booted, `xcrun simctl launch booted com.stayorswitch.app` also starts the installed app directly.
+
+## Install on a personal iPhone
+
+1. Unlock and cable-connect the iPhone to the Mac. Accept **Trust This Computer** if prompted. In **Xcode → Settings → Apple Accounts**, sign in and select your **Personal Team** or an existing developer team.
+2. Open `ios/StayOrSwitch.xcworkspace` after the simulator build generates it and installs Pods. Select the app target and **Signing & Capabilities**, enable **Automatically manage signing**, and select your team. If the default bundle ID is unavailable to your team, set a unique one using `STAYORSWITCH_IOS_BUNDLE_ID` when generating the project. The demo configuration omits the remote notification entitlement so Personal Team provisioning can succeed.
+3. Choose the physical iPhone in Xcode’s destination selector. If prompted, enable **Settings → Privacy & Security → Developer Mode** on the phone, restart it, and confirm after restart. In Xcode, choose **Product → Scheme → Edit Scheme → Run → Info**, set **Build Configuration** to **Release**, and press **Run**. Ensure the API URL is unset before starting Xcode for this demo build.
+4. With Google Maps installed and connectivity enabled, search for Times Square
+   in StayOrSwitch and tap **Continue in Google Maps**. Allow notifications and
+   leave Google Maps open for about 30 seconds. Touch and hold the banner to
+   expand it. **Stay on N** saves the choice and dismisses the alert. Check that
+   the same Maps screen is still visible. Start a second demo, expand the alert,
+   and choose **Switch to 7**. Verify the new transit directions show Queensboro
+   Plaza and Times Sq–42 St. Google Maps chooses which transit options it
+   shows. Look for the 7 toward Manhattan and 34 St–Hudson Yards.
+5. Repeat with a normal tap to see the in-app recommendation. Test a locked
+   phone and a cold launch separately. For the offline check, unplug the phone,
+   stop Metro, turn on Airplane Mode, and turn off Wi-Fi. The demo can search,
+   schedule, expand, and record a decision offline. Fresh Maps directions may
+   need internet.
+6. To verify cancellation, tap **Stop demo** before the 30 seconds elapse.
+   Leave another banner unanswered for two minutes, then try the notification
+   actions. It should not open fresh Maps directions. Reopen the app after
+   choosing Stay or Switch to check that another response cannot act on the
+   same notification.
+
+The generated `RecommendationContent` extension target uses its own bundle
+identifier. Set its signing team to the same Personal Team as the app target.
+If extension provisioning fails, regenerate with
+`STAYORSWITCH_STANDARD_NOTIFICATIONS=1 npx expo prebuild --platform ios --clean`
+and rebuild. The standard expanded iOS notification still offers both actions.
+The rich card and standard actions use local notifications and host-owned
+persistence. No App Group or push entitlement is needed for the demo.
+
+Personal Team provisioning typically needs rebuilding and reinstalling after
+seven days.
+
+When changing the bundle ID or APNs environment, regenerate the ignored iOS project with `npx expo prebuild --platform ios --clean`. This replaces the generated project and its local Xcode signing settings. Use the same environment when building.
+
+## Live device testing
+
+Set `EXPO_PUBLIC_STAYORSWITCH_API_URL` to an approved HTTPS service URL before building to expose **Live pilot**. Enter a provisioned pilot credential in the application. The credential stays in Keychain. For APNs, regenerate and build with `STAYORSWITCH_APNS_ENVIRONMENT=development` for sandbox testing or `production` for a matching distribution profile. Use an Apple Developer Program team and a push-enabled identifier matching the server's APNs topic. Test denied permissions and Focus, foreground and background delivery, cold launch, expired action, duplicate response, offline stop, and Maps installed and uninstalled.
+
+## Verify the native demo logic
+
+From `mobile`, run the Swift checks on a Mac with Xcode selected.
+
+```sh
+swiftc modules/demo-decisions/ios/DemoTripStore.swift \
+  modules/demo-decisions/tests/main.swift -o /tmp/stayorswitch-native-tests
+/tmp/stayorswitch-native-tests
+```
+
+Google Maps can show an options list first. Capture that screen and the screen
+after selecting a transit option separately. A visible **Start** button and
+active guidance after pressing it are separate observations. Test the same
+Queensboro Plaza origin before arrival and near the station to check how
+proximity affects the result.
+
+On the development iPhone, the native fixed-origin link opened transit
+options from Astoria Blvd. The native link with a blank origin instead
+showed routes from the device location. An HTTPS transit link with
+`dir_action=navigate` still showed options from Queensboro Plaza. Using
+the station coordinates showed **Dropped pin** as the origin. The demo
+uses the station-name links. A previous physical run exposed **Start**
+on a Queensboro Plaza route detail with the W displayed first.
+
+An Expo JavaScript export validates bundling. A native build and real-device verification are separate checks. See the service guide for flags, authorization and limits.
+
+## Destination-first pilot and branding
+
+Set `EXPO_PUBLIC_STAYORSWITCH_API_URL` to a trusted HTTPS origin before building
+Release. Enter the per-install pilot access code on the home screen. Search,
+choose a place, review the route, and tap **Continue in Google Maps**. Choose
+**Change origin** for an NYC preview when the phone is elsewhere. A manual-origin
+preview never asserts the phone is at that origin. **Try the Times Square demo**
+works without an access code, providers, or backend. A build without an API URL
+opens directly to the demo.
+
+Edit `assets/branding/logo.svg` and regenerate PNGs with
+`python3 scripts/export-branding.py` (requires Pillow). Expo prebuild generates
+the native icon and splash from the checked-in assets. Test the icon, cold
+startup, and the notification content extension together in a signed Release.

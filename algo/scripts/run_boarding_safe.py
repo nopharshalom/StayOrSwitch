@@ -7,7 +7,6 @@ from datetime import date, datetime, time, timedelta
 import json
 from pathlib import Path
 import sys
-from zoneinfo import ZoneInfo
 
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -18,6 +17,7 @@ from data.delay_profiles import IncidentIndex, ProfileEstimator
 from data.october import read_snapshots
 from stayorswitch.mta import ALERTS_FEED_ID
 from stayorswitch.boarding_safe import predict_routes
+from stayorswitch.app_evaluation import training_cutoff, unavailable_route
 from stayorswitch.matching import _choose_snapshots, _epoch
 from stayorswitch.severe import MODES, _seconds, decide, validate_templates
 
@@ -56,29 +56,12 @@ def unavailable_templates(config):
 
 def append_unavailable(prediction, candidates, mode):
     for candidate in candidates:
-        prediction["routes"].append({
-            "id": candidate["id"], "name": candidate.get("name", candidate["id"]),
-            "family": candidate.get("family", "UNRESOLVED_PROVIDER_PATH"),
-            "status": "UNAVAILABLE", "mode": mode, "eta": None,
-            "total_duration_seconds": None, "timing_eligible": False,
-            "comparison_eligible": False, "selected_legs": [], "rejected": [],
-            "leg_candidate_counts": [], "components": None,
-            "reason_codes": candidate.get("reason_codes", ["PROVIDER_PATH_NORMALIZATION_FAILED"]),
-            "context": {"state": "UNKNOWN", "evidence_status": "UNKNOWN",
-                        "incident_ids": [], "severe_incident_ids": [], "ambiguous_scope": True},
-            "severe_incident_ids": [], "provider_unavailable_candidate": deepcopy(candidate),
-        })
-
-
-def training_cutoff(estimator):
-    """Read the frozen profile's temporal boundary without opening source labels."""
-    recorded = estimator.profile.get("training_cutoff_at")
-    if recorded is not None:
-        return _epoch(recorded)
-    end = date.fromisoformat(estimator.config["splits"]["train"][-1])
-    boundary = datetime.combine(end + timedelta(days=1), time.min,
-                                tzinfo=ZoneInfo(estimator.config["timezone"]))
-    return boundary.timestamp()
+        prediction["routes"].append(unavailable_route(
+            candidate["id"], candidate.get("reason_codes", ["PROVIDER_PATH_NORMALIZATION_FAILED"]),
+            mode, name=candidate.get("name", candidate["id"]),
+            family=candidate.get("family", "UNRESOLVED_PROVIDER_PATH"),
+            provider_unavailable_candidate=deepcopy(candidate),
+        ))
 
 
 def main(argv=None):

@@ -22,7 +22,8 @@ from .severe import (MODES, _aggregate_context, _context_is_fresh, _correction,
 
 def predict_routes(snapshots, templates, cutoff, *, mode="mta", estimator=None,
                    incident_index=None, train_max_age_seconds=180,
-                   alerts_max_age_seconds=300, boarding_margin_seconds=120):
+                   alerts_max_age_seconds=300, boarding_margin_seconds=120,
+                   _first_train=None, _first_leg_options=None):
     """Predict supplied routes with a separate conservative boarding gate.
 
     Expected endpoint times still determine ETA ranking and duration components.
@@ -88,6 +89,8 @@ def predict_routes(snapshots, templates, cutoff, *, mode="mta", estimator=None,
                 if trip.get("route_id") not in line_ids:
                     continue
                 identity = trip.get("id")
+                if position == 0 and _first_train is not None and identity != _first_train:
+                    continue
                 physical = physical_keys[leg["feed_id"]][id(trip)]
                 if not identity or identities[identity] != 1:
                     reason = "AMBIGUOUS_TRIP_IDENTITY"
@@ -156,6 +159,8 @@ def predict_routes(snapshots, templates, cutoff, *, mode="mta", estimator=None,
             if not options:
                 result["reason_codes"].append("NO_USABLE_CATCHABLE_TRAIN")
                 break
+            if position == 0 and _first_leg_options is not None:
+                _first_leg_options.extend(option["trip_id"] for option in options)
             chosen = min(options, key=lambda value: (value["arrival_at"], value["departure_at"], value["trip_id"]))
             result["selected_legs"].append(chosen)
             waiting += chosen["waiting_seconds"]
@@ -189,6 +194,40 @@ def predict_routes(snapshots, templates, cutoff, *, mode="mta", estimator=None,
                        "transfer_readiness": "MAX_RAW_AND_CORRECTED_PREVIOUS_ARRIVAL_PLUS_WALK",
                        "positive_departure_correction_can_enable_boarding": False,
                        "boarding_margin_added_to_duration": False}}
+
+
+def predict_transfer_pairs(snapshots, templates, cutoff, **options):
+    """Shadow challenger for routes with at most one transfer.
+
+    Use the frozen scorer to enumerate first trains and re-evaluate each
+    resulting connection. Keep this off the serving path until validation.
+    """
+    templates = list(templates)
+    validate_templates(templates)
+    if any(len(route["legs"]) > 2 for route in templates):
+        raise ValueError("Pair evaluation supports at most one transfer.")
+    snapshots = list(snapshots)
+    prediction = predict_routes(snapshots, templates, cutoff, **options)
+    for index, template in enumerate(templates):
+        if len(template["legs"]) == 1:
+            continue
+        eligible_first_trains = []
+        partial = dict(template, legs=template["legs"][:1], transfer_walk_seconds=[])
+        predict_routes(snapshots, [partial], cutoff, _first_leg_options=eligible_first_trains, **options)
+        complete = []
+        for train_id in eligible_first_trains:
+            route = predict_routes(
+                snapshots, [template], cutoff, _first_train=train_id, **options,
+            )["routes"][0]
+            if route["timing_eligible"]:
+                complete.append(route)
+        if complete:
+            prediction["routes"][index] = min(complete, key=lambda route: (
+                route["eta"],
+                tuple((leg["departure_at"], leg["trip_id"]) for leg in route["selected_legs"]),
+            ))
+    prediction["policy"]["train_selection"] = "ONE_TRANSFER_PAIR_SEARCH"
+    return prediction
 
 
 def evaluate_modes(snapshots, templates, cutoff, current_route_id, *, estimator=None,

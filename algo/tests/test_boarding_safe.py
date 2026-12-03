@@ -217,3 +217,24 @@ class PreservedInputSafeguardsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransferPairTests(unittest.TestCase):
+    def test_later_corrected_arrival_can_catch_earlier_connection(self):
+        from stayorswitch.boarding_safe import predict_transfer_pairs
+
+        template = route(legs=[dict(leg(), route_ids=["F", "FX"]), leg("G", "P2S", "P3S")],
+                         transfers=[60])
+        feeds = [
+            snapshot([train("optimistic", "F", 300, 720), train("robust", "FX", 360, 540)]),
+            snapshot([train("connection", "G", 720, 960, "P2S", "P3S")], feed="g"),
+            snapshot(feed="subway-alerts"),
+        ]
+        options = dict(mode="incident_profile", estimator=ProfileFake({("F", "arrival"): -240}),
+                       incident_index=IncidentFake())
+        greedy = predict_routes(feeds, [template], NOW, **options)["routes"][0]
+        paired = predict_transfer_pairs(feeds, [template], NOW, **options)["routes"][0]
+        self.assertFalse(greedy["timing_eligible"])
+        self.assertTrue(paired["selected_legs"][0]["trip_id"].endswith("robust"))
+        self.assertEqual(1020, paired["total_duration_seconds"])
+        self.assertEqual(1020, sum(paired["components"].values()))

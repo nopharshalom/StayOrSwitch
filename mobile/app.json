@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "StayOrSwitch",
+    "slug": "stayorswitch",
+    "scheme": "stayorswitch",
+    "version": "1.0.0",
+    "icon": "./assets/branding/app-icon.png",
+    "platforms": ["ios"],
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "com.stayorswitch.app", "supportsTablet": false },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      ["expo-splash-screen", { "backgroundColor": "#FF6E3A", "image": "./assets/branding/splash-icon.png", "imageWidth": 150 }],
+      ["expo-location", { "locationAlwaysAndWhenInUsePermission": false, "locationAlwaysPermission": false, "motionUsagePermission": false, "locationWhenInUsePermission": "Allow StayOrSwitch to use your location as the starting point for subway directions." }]
+    ]
+  }
+}

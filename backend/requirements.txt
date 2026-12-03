@@ -1,0 +1,6 @@
+-r ../algo/requirements-live-lock.txt
+fastapi==0.165.0
+uvicorn==0.55.0
+h2==4.3.0
+PyJWT==2.15.1
+cryptography==51.0.0

@@ -409,15 +409,22 @@ def load_static_gtfs(data):
                   for row in rows("routes.txt")}
         trip_routes = {row["trip_id"]: row["route_id"] for row in rows("trips.txt")}
         route_stops = {route_id: set() for route_id in routes}
+        trip_stops = {}
         for row in rows("stop_times.txt"):
             route_id = trip_routes.get(row["trip_id"])
             stop_id = row["stop_id"]
             if route_id and stop_id in stops:
                 route_stops.setdefault(route_id, set()).add(stop_id)
+                if (row.get("stop_sequence") or "").isdigit():
+                    trip_stops.setdefault(row["trip_id"], []).append((int(row["stop_sequence"]), stop_id))
                 parent = stops[stop_id]["parent_station"]
                 if parent:
                     route_stops[route_id].add(parent)
+    patterns = {route_id: set() for route_id in routes}
+    for trip, entries in trip_stops.items():
+        patterns.setdefault(trip_routes[trip], set()).add(tuple(stop for _, stop in sorted(entries)))
     return {"stops": stops, "routes": routes,
+            "route_patterns": {key: sorted(value) for key, value in patterns.items()},
             "route_stops": {key: sorted(value) for key, value in route_stops.items()},
             "sha256": hashlib.sha256(data).hexdigest(), "source_url": STATIC_GTFS_URL,
             "scope": "STATION_IDENTITIES_AND_ADVISORY_ROUTE_MEMBERSHIP"}

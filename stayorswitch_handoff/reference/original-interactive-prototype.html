@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StayOrSwitch — iOS Interactive Prototype</title>
+<style>
+  :root{
+    --bg1:#0b1320;
+    --bg2:#14253f;
+    --panel:rgba(255,255,255,.08);
+    --line:rgba(255,255,255,.12);
+    --text:#f6f8fb;
+    --muted:#b2bfd0;
+    --accent:#ff6e3a;
+    --green:#12a150;
+    --blue:#1a73e8;
+    --ios:#f2f2f7;
+    --ios-card:#ffffff;
+    --shadow:0 28px 90px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI",sans-serif;background:radial-gradient(circle at 70% 10%,#213654 0%, #111d31 35%, #09111c 72%, #060a11 100%);color:var(--text)}
+  body{min-height:100vh;overflow-x:hidden}
+  button{font:inherit}
+  .shell{max-width:1480px;margin:0 auto;padding:26px 34px 34px;display:flex;flex-direction:column;gap:22px}
+  .topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:14px;font-weight:800;letter-spacing:-.02em}
+  .brand-icon{width:36px;height:36px;border-radius:12px;background:linear-gradient(160deg,#ff8659,#ff5f28);display:grid;place-items:center;font-size:20px;color:white;box-shadow:0 10px 20px rgba(255,110,58,.35)}
+  .brand h1{font-size:22px;margin:0}.brand p{margin:2px 0 0;color:#a3b1c4;font-size:13px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap}
+  .btn{padding:11px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);color:white;font-weight:700;font-size:13px;cursor:pointer;backdrop-filter:blur(10px)}
+  .btn:hover{background:rgba(255,255,255,.13)}
+  .btn.primary{background:linear-gradient(180deg,#ff8457,#ff6632);border-color:transparent}
+  .hero{display:grid;grid-template-columns:1.04fr auto .98fr;gap:28px;align-items:center}
+  .panel{background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:28px;padding:22px;box-shadow:0 18px 55px rgba(0,0,0,.18)}
+  .panel small{display:block;color:#ffc1a9;text-transform:uppercase;letter-spacing:.18em;font-weight:800;font-size:11px;margin-bottom:12px}
+  .panel h2{margin:0 0 12px;font-size:30px;line-height:1.05;letter-spacing:-.04em}
+  .panel p{margin:0;color:var(--muted);line-height:1.6;font-size:14px}
+  .steps{display:grid;gap:8px;margin-top:22px}
+  .step{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:14px;color:#bdd0df;background:transparent;border:1px solid transparent;font-weight:650;font-size:13px;cursor:pointer;text-align:left}
+  .step:hover{background:rgba(255,255,255,.05)}
+  .step.active{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.1);color:white}
+  .step .n{width:24px;height:24px;border-radius:999px;border:1px solid rgba(255,255,255,.25);display:grid;place-items:center;font-size:11px;flex:0 0 24px}
+  .step.active .n{background:var(--accent);border-color:var(--accent);color:white}
+
+  .phone-wrap{display:flex;align-items:center;justify-content:center}
+  .phone-scale{transform-origin:center center;transition:transform .25s ease}
+  .phone{
+    width:430px;
+    height:901px;
+    border-radius:58px;
+    padding:14px;
+    background:linear-gradient(160deg,#3f4550,#171b22 38%,#646d78 52%,#090b0f 74%,#232932 100%);
+    box-shadow:0 0 0 1px rgba(255,255,255,.06), 0 26px 90px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.12);
+    position:relative;
+  }
+  .phone:before{content:"";position:absolute;inset:8px;border-radius:48px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);pointer-events:none}
+  .device-screen{position:relative;height:100%;border-radius:45px;background:#000;overflow:hidden}
+  .wallpaper{position:absolute;inset:0;background:linear-gradient(180deg,#8fc3ff 0 34%, #cce1f7 34% 60%, #d9e0d8 60% 100%)}
+  .statusbar{position:absolute;top:0;left:0;right:0;height:58px;padding:14px 24px 0;display:flex;justify-content:space-between;align-items:flex-start;color:white;font-weight:700;font-size:15px;z-index:20;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+  .island{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:126px;height:34px;background:#000;border-radius:999px;z-index:25;box-shadow:0 1px 0 rgba(255,255,255,.06)}
+  .status-icons{display:flex;align-items:center;gap:7px}.cell{font-size:11px;letter-spacing:-.04em}.wifi{width:16px;height:12px;border:2px solid transparent;border-top-color:white;border-radius:50%;opacity:.96;position:relative;transform:translateY(1px)}.wifi:before,.wifi:after{content:"";position:absolute;left:50%;transform:translateX(-50%);border:2px solid transparent;border-top-color:white;border-radius:50%}.wifi:before{top:2px;width:12px;height:10px}.wifi:after{top:5px;width:8px;height:7px}.battery{width:27px;height:13px;border:1.8px solid white;border-radius:3.8px;position:relative}.battery:after{content:"";position:absolute;right:-3.8px;top:3.1px;width:2.4px;height:5px;background:white;border-radius:0 2px 2px 0}.battery .level{position:absolute;top:1.4px;left:1.5px;height:8px;width:19px;background:white;border-radius:2px}
+
+  .screen{position:absolute;inset:0;opacity:0;transform:translateY(12px);pointer-events:none;transition:all .35s ease}
+  .screen.active{opacity:1;transform:none;pointer-events:auto}
+
+  /* Home / StayOrSwitch app */
+  .home{background:linear-gradient(180deg,#f7f8fc 0%, #f1f3f8 100%);color:#0f1725;padding:68px 22px 18px}
+  .home .app-head{display:flex;align-items:center;gap:12px}
+  .sos-icon{width:42px;height:42px;border-radius:12px;background:linear-gradient(180deg,#ff8559,#ff6332);display:grid;place-items:center;color:white;font-size:22px;box-shadow:0 10px 20px rgba(255,106,58,.3)}
+  .home .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:#7d8596;font-weight:800}
+  .home h3{font-size:33px;line-height:1.04;letter-spacing:-.05em;margin:16px 0 8px}
+  .home h3 span{color:#ff6732}
+  .home p{color:#657083;margin:0 0 14px;line-height:1.5;font-size:14px}
+  .ios-card{background:rgba(255,255,255,.85);border:1px solid rgba(18,28,45,.06);backdrop-filter:blur(16px);border-radius:26px;box-shadow:0 16px 28px rgba(28,42,76,.09)}
+  .monitor-card{padding:16px;margin-top:18px}
+  .monitor-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .live-pill{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#eefbf1;border-radius:999px;color:#127c3d;font-weight:700;font-size:13px}.dot{width:9px;height:9px;border-radius:50%;background:#1ec663;box-shadow:0 0 0 0 rgba(30,198,99,.6);animation:pulse 1.6s infinite}.monitor-card h4{font-size:23px;line-height:1.08;letter-spacing:-.04em;margin:0 0 8px}.monitor-card .sub{font-size:14px;color:#697688}.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.kpi{padding:12px 13px;border-radius:20px;background:#f6f7fb;border:1px solid #ebedf5}.kpi strong{display:block;font-size:13px;color:#101828}.kpi span{display:block;color:#6c7890;font-size:12px;margin-top:3px}
+  .journey-card{margin-top:14px;padding:18px}.jc-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.jc-head strong{font-size:16px}.line-badge{padding:6px 10px;border-radius:999px;background:#fef3e7;color:#9f5318;font-weight:800;font-size:13px}.leg{display:flex;gap:12px;align-items:flex-start;padding:8px 0}.leg .pin{width:12px;height:12px;border-radius:50%;background:#ff6a32;margin-top:5px}.leg .target{width:12px;height:12px;border-radius:50%;border:2.5px solid #1a73e8;margin-top:5px}.leg .txt b{display:block;font-size:15px}.leg .txt span{display:block;color:#717b8f;font-size:13px;margin-top:2px}.cta{margin-top:18px;width:100%;height:56px;border:none;border-radius:18px;background:#111827;color:white;font-size:17px;font-weight:750;box-shadow:inset 0 1px 0 rgba(255,255,255,.14);cursor:pointer}.fine{font-size:12px;color:#8993a4;text-align:center;margin-top:10px}
+
+  /* Map / Google Maps style */
+  .map{background:#dbeaf7}
+  .map-bg{position:absolute;inset:0;background:linear-gradient(180deg,#abd0ff 0 28%,#c8def7 28% 55%,#e7eddc 55% 100%)}
+  .map-svg{position:absolute;inset:0;width:100%;height:100%}
+  .gm-top{position:absolute;left:16px;right:16px;top:54px;z-index:8;display:flex;align-items:center;gap:10px}
+  .search-pill{flex:1;background:white;border-radius:18px;padding:14px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 8px 18px rgba(40,45,69,.14)}
+  .burger,.mic-btn,.circle-btn{width:40px;height:40px;border-radius:50%;background:white;display:grid;place-items:center;box-shadow:0 8px 18px rgba(40,45,69,.14);font-size:20px;color:#384152}
+  .search-pill .dest{font-weight:600;color:#111827}.search-pill .meta{font-size:12px;color:#6b7280;margin-top:1px}.search-left{font-size:18px}
+  .map-controls{position:absolute;right:16px;top:184px;display:grid;gap:10px;z-index:8}.gm-card{background:white;border-radius:14px;box-shadow:0 8px 18px rgba(40,45,69,.14)}
+  .recenter{width:44px;height:44px;display:grid;place-items:center;font-size:18px}.layers{width:44px;height:44px;display:grid;place-items:center;font-size:18px}
+  .traffic-tag{position:absolute;left:16px;top:176px;background:white;border-radius:999px;padding:10px 12px;box-shadow:0 8px 18px rgba(40,45,69,.14);z-index:8;font-size:12px;font-weight:700;color:#2d3748}
+  .bottom-sheet{position:absolute;left:0;right:0;bottom:0;height:228px;background:white;border-radius:26px 26px 0 0;box-shadow:0 -18px 30px rgba(26,35,58,.16);padding:12px 18px 22px;z-index:10}
+  .grabber{width:40px;height:5px;border-radius:999px;background:#d4d7de;margin:0 auto 12px}
+  .sheet-head{display:flex;justify-content:space-between;align-items:center}.eta{font-size:35px;font-weight:750;letter-spacing:-.04em;color:#111827}.eta small{font-size:16px;font-weight:650;color:#6b7280;margin-left:6px}.mini-meta{color:#6b7280;font-size:14px;font-weight:600}
+  .route-pills{display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap}.r-pill{padding:7px 10px;border-radius:999px;background:#f3f6fa;font-size:12px;font-weight:750;color:#1f2937}.subway-n{background:#fef3e7;color:#a25115}.subway-7{background:#f5ecff;color:#6e39d2}.walk{background:#eef7ff;color:#1c67d5}
+  .trip-line{margin-top:10px;padding:10px 0;border-top:1px solid #eef0f4;border-bottom:1px solid #eef0f4;display:grid;gap:10px}.trip-step{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:#273040}.trip-step strong{display:block;font-size:15px}.trip-step span{display:block;color:#6b7280;font-size:13px}.nav-actions{display:flex;gap:10px;margin-top:10px}.nav-actions button{flex:1;height:44px;border-radius:16px;border:none;font-weight:750;font-size:15px}.share-btn{background:#eef2f7;color:#111827}.start-btn{background:#1a73e8;color:white}
+  .nav-banner{position:absolute;left:16px;right:16px;top:116px;border-radius:18px;background:#1a73e8;color:white;padding:14px 16px;display:flex;justify-content:space-between;align-items:flex-start;box-shadow:0 10px 20px rgba(26,115,232,.28);z-index:8}.banner-left{display:flex;gap:12px}.turn{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.16);display:grid;place-items:center;font-size:18px}.nav-banner strong{display:block;font-size:15px}.nav-banner span{display:block;font-size:12px;color:#eaf2ff;margin-top:2px}.banner-time{font-size:12px;font-weight:700;text-align:right;color:#dce8ff}
+
+  /* iOS notification */
+  .notif-banner{position:absolute;left:12px;right:12px;top:54px;z-index:30;padding:12px 14px;border-radius:22px;background:rgba(248,248,252,.84);backdrop-filter:blur(22px);box-shadow:0 18px 35px rgba(8,12,22,.25);border:1px solid rgba(255,255,255,.4);color:#111827;cursor:pointer;display:none}
+  .notif-banner.show{display:block}
+  .notif-top{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#667085;font-weight:700;margin-bottom:7px}.notif-brand{display:flex;gap:8px;align-items:center}.notif-appicon{width:28px;height:28px;border-radius:9px;background:linear-gradient(180deg,#ff8659,#ff6030);display:grid;place-items:center;color:white;font-size:15px;font-weight:900}
+  .notif-main{display:flex;gap:12px;align-items:flex-start}.notif-main strong{display:block;font-size:15px;color:#101828}.notif-main p{margin:2px 0 0;font-size:14px;line-height:1.35;color:#344054}.notif-arrow{font-size:20px;color:#98a2b3;margin-top:10px}
+  .expanded-wrap{position:absolute;inset:0;background:rgba(12,16,26,.18);backdrop-filter:blur(9px);display:none;z-index:40}
+  .expanded-wrap.show{display:block}
+  .expanded-card{position:absolute;left:14px;right:14px;top:82px;background:rgba(248,248,252,.92);backdrop-filter:blur(28px);border-radius:28px;box-shadow:0 20px 45px rgba(10,15,24,.28);padding:12px;border:1px solid rgba(255,255,255,.5);color:#111827}
+  .expanded-card .notif-top{margin-bottom:10px}.exp-title{font-size:17px;font-weight:800;line-height:1.18;letter-spacing:-.03em}.exp-copy{font-size:13px;color:#475467;line-height:1.4;margin:7px 0 12px}
+  .switch-card{background:#fff;border-radius:20px;padding:12px;border:1px solid #edf0f5}.switch-card .row{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}.switch-card strong{font-size:16px}.switch-card p{margin:4px 0 0;color:#667085;font-size:13px;line-height:1.4}.save-pill{background:#e9f7ee;color:#147a3f;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:800;white-space:nowrap}.detail-pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.detail-pills span{padding:6px 9px;border-radius:999px;background:#f4f6fb;color:#344054;font-size:12px;font-weight:700}.exp-actions{display:flex;gap:10px;margin-top:10px}.exp-actions button{flex:1;height:44px;border-radius:16px;border:none;font-weight:780;font-size:15px;cursor:pointer}.secondary{background:#eceff5;color:#111827}.primary{background:#1a73e8;color:white}.dismiss-link{display:block;text-align:center;margin-top:8px;color:#667085;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer}
+  .tap-note{position:absolute;left:50%;transform:translateX(-50%);top:168px;z-index:29;background:rgba(17,24,39,.85);color:white;padding:8px 12px;border-radius:999px;font-size:12px;font-weight:700;display:none}
+  .tap-note.show{display:block}
+
+  .scene-meta{display:grid;gap:14px}
+  .meta-card{padding:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:22px}
+  .meta-card h3{margin:0 0 8px;font-size:24px;letter-spacing:-.04em}
+  .meta-card p{margin:0;color:#b5c3d5;font-size:14px;line-height:1.62}
+  .bullets{display:grid;gap:11px;margin-top:18px}.bullet{display:flex;gap:10px;align-items:flex-start;color:#cfdae7;font-size:13px;line-height:1.55}.bullet b{color:white}.bullet i{font-style:normal;width:21px;height:21px;border-radius:999px;background:rgba(255,255,255,.12);display:grid;place-items:center;flex:0 0 21px;font-size:11px;margin-top:1px}
+  .mini-script{margin-top:16px;padding:14px;border-radius:18px;background:rgba(255,255,255,.06);border:1px dashed rgba(255,255,255,.18)}
+  .mini-script strong{display:block;margin-bottom:6px;font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:#ffc1a9}
+  .mini-script p{margin:0;font-size:13px;color:#e9eef5;line-height:1.55}
+
+  .footer-controls{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+  .hidden{display:none !important}
+  .focus .panel,.focus .topbar .actions .hide-focus,.focus .right-panel{display:none}
+  .focus .hero{grid-template-columns:1fr;justify-items:center}
+  .focus .phone-scale{transform:scale(1.08)}
+  .focus .shell{max-width:none}
+  .focus .topbar{justify-content:center}
+
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(30,198,99,.5)}70%{box-shadow:0 0 0 9px rgba(30,198,99,0)}100%{box-shadow:0 0 0 0 rgba(30,198,99,0)}}
+  @media (max-width:1300px){.hero{grid-template-columns:1fr;justify-items:center}.panel,.right-panel,.left-panel{width:min(100%,720px)}.phone-scale{transform:scale(.95)}}
+  @media (max-width:560px){.shell{padding:16px}.phone-scale{transform:scale(.82)}.focus .phone-scale{transform:scale(.9)}.phone-wrap{margin:-20px 0}.brand h1{font-size:19px}}
+</style>
+</head>
+<body>
+  <div class="shell" id="shell">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">⇄</div>
+        <div>
+          <h1>StayOrSwitch</h1>
+          <p>Interactive iOS prototype · background route companion</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn hide-focus" id="prevBtn">← Previous</button>
+        <button class="btn hide-focus" id="nextBtn">Next →</button>
+        <button class="btn hide-focus" id="autoBtn">Auto-play</button>
+        <button class="btn hide-focus" id="resetBtn">Reset</button>
+        <button class="btn primary" id="focusBtn">Focus for recording</button>
+      </div>
+    </div>
+
+    <div class="hero">
+      <div class="panel left-panel">
+        <small>Prototype flow</small>
+        <h2 id="sceneTitle">StayOrSwitch runs quietly in the background.</h2>
+        <p id="sceneDesc">The app isn't a Google Maps competitor. It monitors a saved commute and only interrupts when a better option is clearly worth taking.</p>
+        <div class="steps">
+          <button class="step active" data-scene="0"><span class="n">1</span><span>Open StayOrSwitch</span></button>
+          <button class="step" data-scene="1"><span class="n">2</span><span>Continue in Google Maps</span></button>
+          <button class="step" data-scene="2"><span class="n">3</span><span>Receive iPhone notification</span></button>
+          <button class="step" data-scene="3"><span class="n">4</span><span>Expand switch recommendation</span></button>
+          <button class="step" data-scene="4"><span class="n">5</span><span>Switch route in Maps</span></button>
+        </div>
+      </div>
+
+      <div class="phone-wrap">
+        <div class="phone-scale">
+          <div class="phone">
+            <div class="device-screen" id="deviceScreen">
+              <div class="wallpaper"></div>
+              <div class="island"></div>
+              <div class="statusbar">
+                <div id="statusTime">8:42</div>
+                <div class="status-icons">
+                  <div class="cell">5G</div>
+                  <div class="wifi"></div>
+                  <div class="battery"><div class="level"></div></div>
+                </div>
+              </div>
+
+              <section class="screen home active" id="screenHome">
+                <div class="app-head">
+                  <div class="sos-icon">⇄</div>
+                  <div>
+                    <div class="eyebrow">Commute companion</div>
+                    <strong>StayOrSwitch</strong>
+                  </div>
+                </div>
+                <h3>Stay in <span>Google Maps</span>.<br>We’ll tell you when to switch.</h3>
+                <p>StayOrSwitch runs quietly in the background while you commute. If a better route appears, you get a simple alert and can switch instantly.</p>
+                <div class="ios-card monitor-card">
+                  <div class="monitor-row">
+                    <div class="live-pill"><span class="dot"></span> Monitoring is on</div>
+                    <strong style="font-size:14px;color:#0f1725">Today · 8:42 AM</strong>
+                  </div>
+                  <h4>Background monitoring is on.</h4>
+                  <p class="sub">Monitoring live disruption signals and nearby alternatives while you keep navigating normally.</p>
+                  <div class="kpis">
+                    <div class="kpi"><strong>Status</strong><span>Route watch running in background</span></div>
+                    <div class="kpi"><strong>Notification rule</strong><span>Only alert when switching clearly helps</span></div>
+                  </div>
+                </div>
+                <button class="cta" id="continueBtn">Continue in Google Maps</button>
+                <div class="fine">Prototype only · demonstrates the product flow</div>
+              </section>
+
+              <section class="screen map" id="screenMap">
+                <div class="map-bg"></div>
+                <svg class="map-svg" viewBox="0 0 430 932" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                  <rect width="430" height="932" fill="none"/>
+                  <g stroke="#ffffff" stroke-width="16" opacity=".95" fill="none">
+                    <path d="M-40 138 C70 142, 150 180, 245 222 S395 272, 470 288"/>
+                    <path d="M-60 250 C40 246, 160 275, 245 320 S360 362, 470 365"/>
+                    <path d="M-60 360 C60 352, 148 388, 220 438 S332 520, 486 560"/>
+                    <path d="M20 -40 C55 110, 76 220, 72 330 S80 548, 102 730"/>
+                    <path d="M165 -30 C186 110, 183 222, 196 348 S230 620, 228 960"/>
+                    <path d="M316 -20 C312 110, 300 200, 312 360 S340 660, 355 970"/>
+                  </g>
+                  <g stroke="#cfd8d3" stroke-width="4" opacity=".85" fill="none">
+                    <path d="M-40 138 C70 142, 150 180, 245 222 S395 272, 470 288"/>
+                    <path d="M-60 250 C40 246, 160 275, 245 320 S360 362, 470 365"/>
+                    <path d="M-60 360 C60 352, 148 388, 220 438 S332 520, 486 560"/>
+                    <path d="M20 -40 C55 110, 76 220, 72 330 S80 548, 102 730"/>
+                    <path d="M165 -30 C186 110, 183 222, 196 348 S230 620, 228 960"/>
+                    <path d="M316 -20 C312 110, 300 200, 312 360 S340 660, 355 970"/>
+                  </g>
+                  <g opacity=".75">
+                    <rect x="241" y="184" rx="16" ry="16" width="78" height="74" fill="#c9d8a8"/>
+                    <rect x="58" y="570" rx="20" ry="20" width="92" height="74" fill="#c9d8a8"/>
+                    <rect x="306" y="470" rx="16" ry="16" width="70" height="56" fill="#c9d8a8"/>
+                  </g>
+                  <g fill="#7d8797" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="16" font-weight="600" opacity=".92">
+                    <text x="250" y="212">Queensboro Plaza</text>
+                    <text x="183" y="695">Times Sq–42 St</text>
+                    <text x="74" y="104">Astoria Blvd</text>
+                    <text x="307" y="538">Bryant Park</text>
+                    <text x="32" y="612">Central Park</text>
+                  </g>
+                  <g id="routeOriginal" opacity="1">
+                    <path d="M72 104 L88 228 L118 308 L164 370 L196 430 L204 566 L216 694" stroke="#1a73e8" stroke-width="18" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M72 104 L88 228 L118 308 L164 370 L196 430 L204 566 L216 694" stroke="#86b6ff" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                  </g>
+                  <g id="routeSwitch" opacity="0">
+                    <path d="M72 104 L84 216 L118 302 L246 224 L310 204 L320 308 L312 438 L265 544 L216 694" stroke="#1a73e8" stroke-width="18" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M72 104 L84 216 L118 302 L246 224 L310 204 L320 308 L312 438 L265 544 L216 694" stroke="#86b6ff" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                  </g>
+                  <g>
+                    <circle cx="72" cy="104" r="10" fill="#1a73e8" stroke="#fff" stroke-width="4"/>
+                    <circle cx="216" cy="694" r="10" fill="#1a73e8" stroke="#fff" stroke-width="4"/>
+                    <circle id="switchNode" cx="246" cy="224" r="10" fill="#7f3df1" stroke="#fff" stroke-width="4" opacity="0"/>
+                    <circle cx="118" cy="302" r="8" fill="#f59e0b" stroke="#fff" stroke-width="4"/>
+                  </g>
+                </svg>
+
+                <div class="gm-top">
+                  <div class="burger">≡</div>
+                  <div class="search-pill">
+                    <div class="search-left">←</div>
+                    <div>
+                      <div class="dest">Times Sq–42 St</div>
+                      <div class="meta">From Astoria Blvd · Transit</div>
+                    </div>
+                  </div>
+                  <div class="mic-btn">🎤</div>
+                </div>
+                <div class="nav-banner" id="navBanner">
+                  <div class="banner-left">
+                    <div class="turn">↓</div>
+                    <div>
+                      <strong>Continue to Astoria Blvd Station</strong>
+                      <span>Board N train toward Manhattan</span>
+                    </div>
+                  </div>
+                  <div class="banner-time">27 min<br>2.3 mi</div>
+                </div>
+                <div class="traffic-tag">≈ Usual commute</div>
+                <div class="map-controls">
+                  <div class="gm-card recenter">◎</div>
+                  <div class="gm-card layers">▣</div>
+                </div>
+                <div class="notif-banner" id="notifBanner">
+                  <div class="notif-top">
+                    <div class="notif-brand"><div class="notif-appicon">⇄</div><span>STAYORSWITCH</span></div>
+                    <span>now</span>
+                  </div>
+                  <div class="notif-main">
+                    <div>
+                      <strong>Switch at Queensboro Plaza</strong>
+                      <p>N delays ahead. Take the 7 instead and save about 11 minutes.</p>
+                    </div>
+                    <div class="notif-arrow">›</div>
+                  </div>
+                </div>
+                <div class="tap-note" id="tapNote">Tap the notification to expand it</div>
+
+                <div class="expanded-wrap" id="expandedWrap">
+                  <div class="expanded-card">
+                    <div class="notif-top">
+                      <div class="notif-brand"><div class="notif-appicon">⇄</div><span>STAYORSWITCH</span></div>
+                      <span>Decision alert</span>
+                    </div>
+                    <div class="exp-title">Switch to the 7 at Queensboro Plaza.</div>
+                    <div class="exp-copy">We detected N-train delays south of Queensboro Plaza. Changing lines now avoids the disruption and keeps Google Maps on a faster route.</div>
+                    <div class="switch-card">
+                      <div class="row">
+                        <div>
+                          <strong>Recommended action: SWITCH</strong>
+                          <p>Exit at Queensboro Plaza → board the 7 toward Manhattan → continue to Times Sq–42 St.</p>
+                        </div>
+                        <div class="save-pill">Save 11 min</div>
+                      </div>
+                      <div class="detail-pills">
+                        <span>Confidence: 84%</span>
+                        <span>N service delay ahead</span>
+                        <span>1 transfer available</span>
+                      </div>
+                    </div>
+                    <div class="exp-actions">
+                      <button class="secondary" id="stayBtn">Stay on current route</button>
+                      <button class="primary" id="switchBtn">Switch in Maps</button>
+                    </div>
+                    <a class="dismiss-link" id="dismissExpand">Dismiss</a>
+                  </div>
+                </div>
+
+                <div class="bottom-sheet" id="bottomSheet">
+                  <div class="grabber"></div>
+                  <div class="sheet-head">
+                    <div>
+                      <div class="eta" id="etaText">27 <small>min</small></div>
+                      <div class="mini-meta" id="arriveText">Arrive by 9:09 AM</div>
+                    </div>
+                    <div style="text-align:right;font-size:12px;color:#6b7280;font-weight:700">1 transfer<br>Transit</div>
+                  </div>
+                  <div class="route-pills" id="routePills">
+                    <div class="r-pill subway-n">N train</div>
+                    <div class="r-pill walk">Walk 3 min</div>
+                  </div>
+                  <div class="trip-line" id="tripLine">
+                    <div class="trip-step"><div><strong>Board N at Astoria Blvd</strong><span>Southbound toward Manhattan</span></div><div>8:46</div></div>
+                    <div class="trip-step"><div><strong>Stay on N through Queensboro Plaza</strong><span>Continue to Times Sq–42 St</span></div><div>9:09</div></div>
+                  </div>
+                  <div class="nav-actions">
+                    <button class="share-btn">Share trip</button>
+                    <button class="start-btn">Start</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel right-panel">
+        <small>Why this version works</small>
+        <div class="scene-meta">
+          <div class="meta-card">
+            <h3 id="metaTitle">Background-first product</h3>
+            <p id="metaDesc">Instead of becoming a full map replacement, StayOrSwitch behaves like a lightweight decision layer that rides alongside Google Maps.</p>
+          </div>
+          <div class="bullets" id="metaBullets">
+            <div class="bullet"><i>1</i><div><b>Closer to your wedge:</b> one job only — tell a commuter whether to stay or switch during service disruptions.</div></div>
+            <div class="bullet"><i>2</i><div><b>Easier story:</b> users keep the map app they already trust, which reduces switching friction.</div></div>
+            <div class="bullet"><i>3</i><div><b>Better experiments:</b> you can test behavior with a prototype before building a full routing engine.</div></div>
+          </div>
+          <div class="mini-script">
+            <strong>Presenter cue</strong>
+            <p id="scriptText">“We’re not replacing Google Maps. StayOrSwitch runs quietly in the background and interrupts only when the rider should make a smarter change.”</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-controls">
+      <button class="btn" id="demoBtn">Trigger alert</button>
+      <button class="btn" id="expandBtn">Expand notification</button>
+      <button class="btn" id="switchRouteBtn">Apply switched route</button>
+    </div>
+  </div>
+
+<script>
+const scenes = [
+  {
+    title: "StayOrSwitch runs quietly in the background.",
+    desc: "The app isn't a Google Maps competitor. It monitors a saved commute and only interrupts when a better option is clearly worth taking.",
+    metaTitle:"Background-first product",
+    metaDesc:"Instead of becoming a full map replacement, StayOrSwitch behaves like a lightweight decision layer that rides alongside Google Maps.",
+    bullets:[
+      "<b>Closer to your wedge:</b> one job only — tell a commuter whether to stay or switch during service disruptions.",
+      "<b>Easier story:</b> users keep the map app they already trust, which reduces switching friction.",
+      "<b>Better experiments:</b> you can test behavior with a prototype before building a full routing engine."
+    ],
+    script:"“We’re not replacing Google Maps. StayOrSwitch runs quietly in the background and interrupts only when the rider should make a smarter change.”"
+  },
+  {
+    title: "The rider continues the trip inside Google Maps.",
+    desc: "This simulated map view uses a high-fidelity iOS-style Google Maps layout. StayOrSwitch stays invisible while the trip proceeds normally.",
+    metaTitle:"No new navigation habit required",
+    metaDesc:"The user keeps Google Maps front-and-center, so adoption friction is lower than asking commuters to abandon the navigation tool they already use.",
+    bullets:[
+      "<b>Primary user behavior:</b> start a normal commute the same way as today.",
+      "<b>Product job:</b> silently monitor route quality in the background.",
+      "<b>Design principle:</b> keep the intervention minimal until there is a high-confidence recommendation."
+    ],
+    script:"“The rider does not need to re-learn navigation. StayOrSwitch only shows up when it has something useful to say.”"
+  },
+  {
+    title: "A native iPhone notification interrupts the trip.",
+    desc: "When a route becomes meaningfully worse, StayOrSwitch sends a standard iOS notification with a clear stay-or-switch recommendation.",
+    metaTitle:"High-signal interruption",
+    metaDesc:"The intervention is lightweight: one notification, one message, one potential action. This keeps the product distinct from a full route planner.",
+    bullets:[
+      "<b>Behavior to test later:</b> do riders tap the notification when it appears?",
+      "<b>Design hypothesis:</b> a short explanation increases trust more than a generic alert.",
+      "<b>Product rule:</b> only alert when the expected savings are meaningful."
+    ],
+    script:"“Instead of another dashboard, the core experience can simply be a timely iPhone notification.”"
+  },
+  {
+    title: "The rider expands the recommendation before deciding.",
+    desc: "The expanded notification explains why switching is recommended, shows the confidence level, and gives a single button to update the route in Maps.",
+    metaTitle:"Trust before action",
+    metaDesc:"The product's differentiator is not just the recommendation itself; it's also the explanation and confidence cue that helps the commuter trust the advice.",
+    bullets:[
+      "<b>What users need:</b> a reason, a confidence cue and a visible benefit like minutes saved.",
+      "<b>Useful experiment:</b> compare explanation vs no explanation and measure route-switch intent.",
+      "<b>Design tradeoff:</b> give enough detail to reassure, but not so much that it becomes cluttered."
+    ],
+    script:"“The recommendation should explain itself quickly — otherwise riders may ignore it, even if it’s correct.”"
+  },
+  {
+    title: "Google Maps is rerouted with one tap.",
+    desc: "Once the rider taps Switch in Maps, the route updates and the alternative becomes the new active plan. The commuter still finishes inside the maps experience they know.",
+    metaTitle:"Switch, don't replace",
+    metaDesc:"This final moment shows the product promise end-to-end: StayOrSwitch notices the disruption, advises a better decision and hands the user back to their normal map flow.",
+    bullets:[
+      "<b>Most important takeaway:</b> the product sells a decision, not a full navigation interface.",
+      "<b>Future technical risk:</b> actual rerouting integration and background delivery still need validation.",
+      "<b>Next build step:</b> turn this flow into a clickable prototype and then test real commuter behavior."
+    ],
+    script:"“Our product is the decision layer. Google Maps still handles navigation — StayOrSwitch just tells you when switching is worth it.”"
+  }
+];
+
+let currentScene = 0;
+let autoplay = null;
+const sceneTitle = document.getElementById('sceneTitle');
+const sceneDesc = document.getElementById('sceneDesc');
+const metaTitle = document.getElementById('metaTitle');
+const metaDesc = document.getElementById('metaDesc');
+const metaBullets = document.getElementById('metaBullets');
+const scriptText = document.getElementById('scriptText');
+const steps = [...document.querySelectorAll('.step')];
+const screenHome = document.getElementById('screenHome');
+const screenMap = document.getElementById('screenMap');
+const notifBanner = document.getElementById('notifBanner');
+const tapNote = document.getElementById('tapNote');
+const expandedWrap = document.getElementById('expandedWrap');
+const routeOriginal = document.getElementById('routeOriginal');
+const routeSwitch = document.getElementById('routeSwitch');
+const switchNode = document.getElementById('switchNode');
+const etaText = document.getElementById('etaText');
+const arriveText = document.getElementById('arriveText');
+const routePills = document.getElementById('routePills');
+const tripLine = document.getElementById('tripLine');
+const navBanner = document.getElementById('navBanner');
+const statusTime = document.getElementById('statusTime');
+
+function setMapDefault(){
+  notifBanner.classList.remove('show');
+  tapNote.classList.remove('show');
+  expandedWrap.classList.remove('show');
+  routeOriginal.style.opacity = 1;
+  routeSwitch.style.opacity = 0;
+  switchNode.style.opacity = 0;
+  etaText.innerHTML = '27 <small>min</small>';
+  arriveText.textContent = 'Arrive by 9:09 AM';
+  routePills.innerHTML = '<div class="r-pill subway-n">N train</div><div class="r-pill walk">Walk 3 min</div>';
+  tripLine.innerHTML = `
+    <div class="trip-step"><div><strong>Board N at Astoria Blvd</strong><span>Southbound toward Manhattan</span></div><div>8:46</div></div>
+    <div class="trip-step"><div><strong>Stay on N through Queensboro Plaza</strong><span>Continue to Times Sq–42 St</span></div><div>9:09</div></div>`;
+  navBanner.innerHTML = `<div class="banner-left"><div class="turn">↓</div><div><strong>Continue to Astoria Blvd Station</strong><span>Board N train toward Manhattan</span></div></div><div class="banner-time">27 min<br>2.3 mi</div>`;
+}
+function showNotification(){
+  notifBanner.classList.add('show');
+  tapNote.classList.add('show');
+}
+function expandNotification(){
+  notifBanner.classList.add('show');
+  tapNote.classList.remove('show');
+  expandedWrap.classList.add('show');
+}
+function applySwitch(){
+  notifBanner.classList.remove('show');
+  tapNote.classList.remove('show');
+  expandedWrap.classList.remove('show');
+  routeOriginal.style.opacity = .18;
+  routeSwitch.style.opacity = 1;
+  switchNode.style.opacity = 1;
+  etaText.innerHTML = '16 <small>min</small>';
+  arriveText.textContent = 'Arrive by 8:58 AM';
+  routePills.innerHTML = '<div class="r-pill subway-n">N train</div><div class="r-pill subway-7">Switch to 7</div><div class="r-pill walk">Walk 2 min</div>';
+  tripLine.innerHTML = `
+    <div class="trip-step"><div><strong>Ride N to Queensboro Plaza</strong><span>Exit at the next stop</span></div><div>8:49</div></div>
+    <div class="trip-step"><div><strong>Switch to the 7 toward Manhattan</strong><span>Avoid delayed N service southbound</span></div><div>8:52</div></div>
+    <div class="trip-step"><div><strong>Arrive at Times Sq–42 St</strong><span>Estimated 11 min faster than staying</span></div><div>8:58</div></div>`;
+  navBanner.innerHTML = `<div class="banner-left"><div class="turn">↱</div><div><strong>Exit at Queensboro Plaza</strong><span>Switch to the 7 toward Manhattan</span></div></div><div class="banner-time">16 min<br>1.9 mi</div>`;
+}
+
+function renderScene(index){
+  currentScene = Math.max(0, Math.min(index, scenes.length - 1));
+  const scene = scenes[currentScene];
+  sceneTitle.textContent = scene.title;
+  sceneDesc.textContent = scene.desc;
+  metaTitle.textContent = scene.metaTitle;
+  metaDesc.textContent = scene.metaDesc;
+  scriptText.textContent = scene.script;
+  metaBullets.innerHTML = scene.bullets.map((b,i)=>`<div class="bullet"><i>${i+1}</i><div>${b}</div></div>`).join('');
+  steps.forEach((el,i)=>el.classList.toggle('active',i===currentScene));
+  screenHome.classList.toggle('active', currentScene===0);
+  screenMap.classList.toggle('active', currentScene>0);
+  statusTime.textContent = currentScene===0 ? '8:42' : '8:44';
+  setMapDefault();
+  if(currentScene===2) showNotification();
+  if(currentScene===3) expandNotification();
+  if(currentScene===4) applySwitch();
+  document.getElementById('prevBtn').disabled = currentScene===0;
+  document.getElementById('nextBtn').disabled = currentScene===scenes.length-1;
+}
+
+function nextScene(){ renderScene(currentScene + 1); }
+function prevScene(){ renderScene(currentScene - 1); }
+function resetDemo(){ stopAuto(); renderScene(0); }
+function toggleFocus(){ document.body.classList.toggle('focus'); }
+function startAuto(){
+  if(autoplay){ stopAuto(); return; }
+  const autoBtn = document.getElementById('autoBtn');
+  autoBtn.textContent = 'Stop auto-play';
+  resetDemo();
+  let i = 0;
+  autoplay = setInterval(()=>{
+    i++;
+    if(i >= scenes.length){ stopAuto(); return; }
+    renderScene(i);
+  }, 2400);
+}
+function stopAuto(){
+  if(autoplay){ clearInterval(autoplay); autoplay = null; document.getElementById('autoBtn').textContent = 'Auto-play'; }
+}
+
+steps.forEach(step=>step.addEventListener('click', ()=>{ stopAuto(); renderScene(Number(step.dataset.scene)); }));
+document.getElementById('continueBtn').addEventListener('click', ()=>renderScene(1));
+document.getElementById('prevBtn').addEventListener('click', ()=>{ stopAuto(); prevScene(); });
+document.getElementById('nextBtn').addEventListener('click', ()=>{ stopAuto(); nextScene(); });
+document.getElementById('autoBtn').addEventListener('click', startAuto);
+document.getElementById('resetBtn').addEventListener('click', resetDemo);
+document.getElementById('focusBtn').addEventListener('click', toggleFocus);
+document.getElementById('demoBtn').addEventListener('click', ()=>{ renderScene(2); });
+document.getElementById('expandBtn').addEventListener('click', ()=>{ renderScene(3); });
+document.getElementById('switchRouteBtn').addEventListener('click', ()=>{ renderScene(4); });
+notifBanner.addEventListener('click', ()=>{ renderScene(3); });
+document.getElementById('switchBtn').addEventListener('click', ()=>{ renderScene(4); });
+document.getElementById('stayBtn').addEventListener('click', ()=>{ expandedWrap.classList.remove('show'); tapNote.classList.remove('show'); });
+document.getElementById('dismissExpand').addEventListener('click', ()=>{ expandedWrap.classList.remove('show'); });
+document.addEventListener('keydown', (e)=>{
+  if(['ArrowRight','PageDown',' '].includes(e.key)){ e.preventDefault(); stopAuto(); nextScene(); }
+  if(['ArrowLeft','PageUp'].includes(e.key)){ e.preventDefault(); stopAuto(); prevScene(); }
+  if(e.key.toLowerCase()==='r'){ resetDemo(); }
+  if(e.key.toLowerCase()==='f'){ toggleFocus(); }
+});
+renderScene(0);
+</script>
+</body>
+</html>

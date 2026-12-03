@@ -360,7 +360,8 @@ def relevant_alerts(alerts: Iterable[Dict[str, Any]], line_ids: Set[str], stop_i
 
 def match_request(request: Dict[str, Any], static_data: Dict[str, Any], snapshots: List[Dict[str, Any]], *,
                   station_radius_meters: float = 200.0, train_max_age_seconds: float = 180.0,
-                  alerts_max_fetch_age_seconds: float = 300.0, provider_max_age_seconds: float = 300.0) -> Dict[str, Any]:
+                  alerts_max_fetch_age_seconds: float = 300.0, provider_max_age_seconds: float = 300.0,
+                  include_geometry: bool = False) -> Dict[str, Any]:
     """Produce as-of station and candidate-service diagnostics for each itinerary.
 
     Freshness thresholds are provisional engineering policy, not model confidence.
@@ -463,7 +464,15 @@ def match_request(request: Dict[str, Any], static_data: Dict[str, Any], snapshot
                     if observation_problem:
                         report["rejected_candidates"].append({"trip_id": trip.get("id"), "reason_code": observation_problem})
                         continue
-                    candidate, failure = _timing_candidate(trip, boarding, alighting, cursor)
+                    candidate, failure = _timing_candidate(
+                        trip, boarding, alighting, None if include_geometry else cursor)
+                    if include_geometry and candidate is not None:
+                        report.setdefault("geometry_candidates", []).append(candidate)
+                        if cursor is not None and _epoch(candidate["departure_at"]) < cursor:
+                            candidate, failure = None, "DEPARTS_BEFORE_READY"
+                        else:
+                            candidate = dict(candidate, platform_ready_at=_iso(cursor),
+                                             catchable=True if cursor is not None else None)
                     if candidate is not None:
                         report["candidates"].append(candidate)
                     else:

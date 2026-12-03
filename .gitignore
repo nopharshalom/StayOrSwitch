@@ -11,3 +11,9 @@ data/.cache/
 algo/models/
 algo/local/
 catboost_info/
+.venv311/
+backend/local/
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/ios/

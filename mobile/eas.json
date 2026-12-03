@@ -1,0 +1,7 @@
+{
+  "build": {
+    "development": { "developmentClient": true, "distribution": "internal", "ios": { "simulator": true } },
+    "demo": { "distribution": "internal", "ios": { "simulator": true } },
+    "device": { "distribution": "internal" }
+  }
+}

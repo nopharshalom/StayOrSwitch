@@ -56,3 +56,10 @@ Recurring NYC commuters with familiar routes and real alternatives. The starting
 | 5. Or swipe left | 6. Stay! | 7. Back to the trip |
 |---|---|---|
 | <img src="screens/05-swipe-left-stay.png" width="190" alt="Card swiped left with STAY stamp"> | <img src="screens/06-flash-stay.png" width="190" alt="Stay decision screen"> | <img src="screens/07-staying-on-n.png" width="190" alt="Map showing Staying on the N"> |
+
+## iOS application and service
+
+The [native app](mobile/README.md) includes an offline Product Studio demo. The
+[Python service](backend/README.md) connects the boarding-safe model to
+pre-boarding trip sessions and starts in shadow mode. The November reports
+above remain the historical evaluation for the frozen policy.
