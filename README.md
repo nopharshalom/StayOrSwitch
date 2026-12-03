@@ -61,5 +61,8 @@ Recurring NYC commuters with familiar routes and real alternatives. The starting
 
 The [native app](mobile/README.md) includes an offline Product Studio demo. The
 [Python service](backend/README.md) connects the boarding-safe model to
-pre-boarding trip sessions and starts in shadow mode. The November reports
+pre-boarding trip sessions with continuous shadow monitoring. The iOS app can restore and stop an active monitoring session. Live rider advice and remote notifications are off in the pilot. The November reports
 above remain the historical evaluation for the frozen policy.
+
+
+See the [StayOrSwitch team handoff](STAYORSWITCH_TEAM_HANDOFF.md) for the live pilot, evaluation results, and outstanding device checks.

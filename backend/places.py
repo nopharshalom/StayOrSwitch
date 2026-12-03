@@ -1,4 +1,5 @@
 """Minimal server-side adapter for Places API (New)."""
+from contextlib import nullcontext
 import json
 import os
 from urllib.parse import quote
@@ -10,6 +11,7 @@ BASE = "https://places.googleapis.com/v1"
 
 class Places:
     def __init__(self):
+        self.usage = None
         self.key = os.getenv("GOOGLE_PLACES_API_KEY")
 
     def headers(self, mask):
@@ -18,14 +20,17 @@ class Places:
         return {"X-Goog-Api-Key": self.key, "X-Goog-FieldMask": mask}
 
     def autocomplete(self, query, token):
-        with HttpClient(timeout_seconds=8) as client:
+        headers = self.headers("suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat")
+        with HttpClient(timeout_seconds=8) as client, (
+            self.usage.attempt("autocomplete") if self.usage else nullcontext()
+        ):
             result = client.post_json(f"{BASE}/places:autocomplete", {
                 "input": query, "sessionToken": token, "languageCode": "en",
                 "includedRegionCodes": ["us"],
                 "locationBias": {"circle": {
                     "center": {"latitude": 40.73, "longitude": -73.97}, "radius": 30000,
                 }},
-            }, self.headers("suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat"))
+            }, headers)
         return [
             {"place_id": prediction["placeId"], "name": fmt["mainText"]["text"],
              "secondary": fmt.get("secondaryText", {}).get("text", "")}
@@ -38,8 +43,11 @@ class Places:
         url = f"{BASE}/places/{quote(place_id, safe='')}"
         if token:
             url += f"?sessionToken={quote(token, safe='')}"
-        with HttpClient(timeout_seconds=8) as client:
-            result = client.request("GET", url, headers=self.headers("id,location,formattedAddress,attributions"))
+        headers = self.headers("id,location,formattedAddress,attributions")
+        with HttpClient(timeout_seconds=8) as client, (
+            self.usage.attempt("details") if self.usage else nullcontext()
+        ):
+            result = client.request("GET", url, headers=headers)
         place = json.loads(result.body)
         location = place["location"]
         return {

@@ -357,33 +357,34 @@ def collect_feeds(route_ids, fetch):
     ``fetch`` accepts a public URL and returns a FetchResult with body, requested_at,
     fetched_at and status_code. Failed fetches are observations, not empty trains.
     """
-    result = []
     requested_routes = sorted({str(route).upper() for route in route_ids})
-    jobs = [(feed, "train", FEED_URLS[feed]) for feed in route_feed_ids(requested_routes)]
-    jobs.append((ALERTS_FEED_ID, "alerts", ALERTS_URL))
-    for feed_id, kind, url in jobs:
-        requested_at = _now()
-        try:
-            response = fetch(url)
-            if response.status_code != 200:
-                raise ValueError("The feed response did not have HTTP status 200.")
-            if kind == "train":
-                snapshot = parse_train_feed(response.body, feed_id, response.fetched_at,
-                                            response.requested_at, url)
-            else:
-                snapshot = parse_alerts_feed(response.body, response.fetched_at,
-                                             response.requested_at, feed_id, url)
-        except Exception as exc:
-            snapshot = _missing(_base_snapshot(feed_id, kind, _now(), requested_at, url),
-                                "FEED_FETCH_OR_PARSE_FAILED")
-            # Record the exception class, never an arbitrary transport message or credentials.
-            snapshot["error_type"] = type(exc).__name__
-        result.append(snapshot)
+    result = [collect_feed(feed, fetch)
+              for feed in (*route_feed_ids(requested_routes), ALERTS_FEED_ID)]
     for route in requested_routes:
         if route not in ROUTE_FEEDS:
             result.append(_missing(_base_snapshot("unsupported:" + route, "train", _now()),
                                    "UNSUPPORTED_ROUTE_FEED"))
     return result
+
+
+def collect_feed(feed_id, fetch):
+    kind = "alerts" if feed_id == ALERTS_FEED_ID else "train"
+    url = ALERTS_URL if kind == "alerts" else FEED_URLS[feed_id]
+    requested_at = _now()
+    try:
+        response = fetch(url)
+        if response.status_code != 200:
+            raise ValueError("The feed response did not have HTTP status 200.")
+        if kind == "train":
+            return parse_train_feed(response.body, feed_id, response.fetched_at,
+                                    response.requested_at, url)
+        return parse_alerts_feed(response.body, response.fetched_at,
+                                 response.requested_at, feed_id, url)
+    except Exception as exc:
+        snapshot = _missing(_base_snapshot(feed_id, kind, _now(), requested_at, url),
+                            "FEED_FETCH_OR_PARSE_FAILED")
+        snapshot["error_type"] = type(exc).__name__
+        return snapshot
 
 
 def load_static_gtfs(data):

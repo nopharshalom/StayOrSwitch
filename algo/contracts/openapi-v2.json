@@ -376,6 +376,29 @@
       "CheckIn": {
         "additionalProperties": false,
         "properties": {
+          "observation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Id"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
           "platform_stop_id": {
             "anyOf": [
               {
@@ -1063,6 +1086,11 @@
             "title": "Candidate Set Id",
             "type": "string"
           },
+          "continuous": {
+            "default": false,
+            "title": "Continuous",
+            "type": "boolean"
+          },
           "idempotency_key": {
             "anyOf": [
               {
@@ -1082,6 +1110,17 @@
             "minimum": 1.0,
             "title": "Monitor Minutes",
             "type": "integer"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
           },
           "preview": {
             "default": false,
@@ -1133,6 +1172,56 @@
             "title": "Expires At",
             "type": "string"
           },
+          "lifecycle": {
+            "default": "ACTIVE",
+            "enum": [
+              "ACTIVE",
+              "COMPLETED",
+              "STOPPED",
+              "EXPIRED"
+            ],
+            "title": "Lifecycle",
+            "type": "string"
+          },
+          "monitoring_health": {
+            "anyOf": [
+              {
+                "enum": [
+                  "EVALUATING",
+                  "PAUSED",
+                  "DEGRADED",
+                  "ENDED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitoring Health"
+          },
+          "monitoring_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitoring Reason"
+          },
+          "observation_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observation Revision"
+          },
           "preview": {
             "default": false,
             "title": "Preview",
@@ -1141,6 +1230,17 @@
           "reference_id": {
             "title": "Reference Id",
             "type": "string"
+          },
+          "rider_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rider Phase"
           },
           "route_version": {
             "title": "Route Version",

@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { router, Stack } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, Image, Linking, Pressable, Text, TextInput, View } from 'react-native';
 import { api, ApiError, type Candidate, type CandidateSet, type Trip } from './api';
 import type { components } from './contract.generated';
 import { openDirections } from './demo-trip';
@@ -16,6 +16,7 @@ type Endpoint = Pick<Place, 'label' | 'latitude' | 'longitude'> & { place_id?: s
 type Preference = { placeId: string; pattern: string };
 
 const recentKey = 'live-journey-recent';
+const activeTripKey = 'active-pilot-trip';
 const preferenceKey = 'live-journey-preference';
 
 function errorText(error: unknown) {
@@ -125,6 +126,10 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
   const [mapsFailed, setMapsFailed] = useState(false);
   const [assessment, setAssessment] = useState<Trip | null>(null);
   const [tripId, setTripId] = useState<string | null>(null);
+  const [activeTripId, setActiveTripId] = useState<string | null>(null);
+  const [monitoring, setMonitoring] = useState<Trip | null>(null);
+  const [monitorUnavailable, setMonitorUnavailable] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [reload, setReload] = useState(0);
   const [recent, setRecent] = useState<string[]>([]);
   const [saved, setSaved] = useState<Preference | null>(null);
@@ -144,6 +149,73 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
       }).catch(() => {});
     return () => { active = false; locationGeneration.current += 1; };
   }, []);
+
+  useEffect(() => {
+    if (!credential) return;
+    let active = true;
+    SecureStore.getItemAsync(activeTripKey).then(id => {
+      if (active && id) setActiveTripId(current => current ?? id);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [credential]);
+
+  useEffect(() => {
+    if (!credential || !activeTripId) return;
+    const id = activeTripId;
+    let request: AbortController | undefined;
+    function refresh() {
+      if (AppState.currentState !== 'active' || request) return;
+      const controller = new AbortController();
+      request = controller;
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      api<Trip>(credential, `/v2/trips/${id}`, 'GET', undefined, controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        setMonitoring(result);
+        setMonitorUnavailable(false);
+      }).catch(error => {
+        if (request !== controller) return;
+        if (error instanceof ApiError && error.status === 404) {
+          setActiveTripId(null);
+          setMonitoring(null);
+          void SecureStore.deleteItemAsync(activeTripKey).catch(() => {});
+        } else setMonitorUnavailable(true);
+      }).finally(() => {
+        clearTimeout(timeout);
+        if (request === controller) request = undefined;
+      });
+    }
+    refresh();
+    const timer = setInterval(refresh, 10000);
+    const subscription = AppState.addEventListener('change', refresh);
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+      const pending = request;
+      request = undefined;
+      pending?.abort();
+    };
+  }, [credential, activeTripId]);
+
+  async function stopMonitoring() {
+    if (!activeTripId || guard.current) return;
+    guard.current = true;
+    const id = activeTripId;
+    setStopping(true);
+    try {
+      const result = await api<Trip>(credential, `/v2/trips/${id}`, 'DELETE');
+      setActiveTripId(null);
+      setTripId(current => current === id ? null : current);
+      if (receipt.current) receipt.current = null;
+      setMonitoring(result);
+      setMonitorUnavailable(false);
+      await SecureStore.deleteItemAsync(activeTripKey).catch(() => {});
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      guard.current = false;
+      setStopping(false);
+    }
+  }
 
   async function connect() {
     if (guard.current) return;
@@ -261,10 +333,16 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
         const trip = await api<Trip>(credential, '/v2/trips', 'POST', {
           candidate_set_id: candidates.candidate_set_id, selected_route_id: selected.id,
           preview: manual, idempotency_key: receipt.current.key,
+          continuous: !manual, observed_at: manual ? undefined : observedAt.current / 1000,
         });
         if (trip.reference_id !== selected.id) throw Error('The route changed. Search again.');
         setTripId(trip.trip_id);
-        if (!manual) await SecureStore.setItemAsync('active-pilot-trip', trip.trip_id).catch(() => {});
+        if (!manual) {
+          setActiveTripId(trip.trip_id);
+          setMonitoring(trip);
+          setMonitorUnavailable(false);
+          await SecureStore.setItemAsync(activeTripKey, trip.trip_id).catch(() => {});
+        }
       }
       try {
         if (browser) await Linking.openURL(webDirections(origin, destination));
@@ -287,9 +365,10 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
   }
 
   async function inspectAssessment() {
-    if (!tripId) return;
+    const id = tripId ?? activeTripId;
+    if (!id) return;
     try {
-      setAssessment(await api<Trip>(credential, `/v2/trips/${tripId}`));
+      setAssessment(await api<Trip>(credential, `/v2/trips/${id}`));
     } catch (error) { setMessage(errorText(error)); }
   }
 
@@ -385,11 +464,24 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
         setRecent([]);
         void Promise.all([SecureStore.deleteItemAsync(recentKey), SecureStore.deleteItemAsync(preferenceKey)]).catch(() => {});
       }} />}
-      {tripId && <Text style={styles.status}>{manual ? 'Preview saved' : 'Journey saved'} · Live alerts off</Text>}
+      {manual && tripId && <Text style={styles.status}>Preview saved</Text>}
+      {(activeTripId || monitoring?.lifecycle === 'STOPPED') && <View style={styles.card}>
+        <Text accessibilityLiveRegion="polite" style={styles.status}>{
+          monitorUnavailable ? 'Monitoring status unavailable' :
+          monitoring?.lifecycle === 'STOPPED' ? 'Monitoring stopped' :
+          monitoring?.lifecycle === 'COMPLETED' || monitoring?.lifecycle === 'EXPIRED' ? 'Monitoring ended' :
+          monitoring?.monitoring_health === 'PAUSED' ? 'Waiting for rider evidence' :
+          monitoring?.monitoring_reason === 'ROUTE_CONTEXT_UNAVAILABLE' ? 'Confirm a fresh route to resume timing' :
+          monitoring?.monitoring_health === 'DEGRADED' ? 'Transit timing temporarily unavailable' :
+          monitoring?.monitoring_health === 'EVALUATING' ? 'Checking transit conditions' : 'Checking monitoring status'
+        }</Text>
+        {activeTripId && (!monitoring?.lifecycle || monitoring.lifecycle === 'ACTIVE') &&
+          <Button secondary label="Stop monitoring" disabled={stopping || busy} onPress={() => void stopMonitoring()} />}
+      </View>}
     </>}
-    {internalTools && tripId && <Button secondary label="Inspect shadow evaluation"
+    {internalTools && (tripId || activeTripId) && <Button secondary label="Inspect shadow evaluation"
       onPress={() => void inspectAssessment()} />}
-    {internalTools && assessment && assessment.trip_id === tripId && <View style={styles.card}>
+    {internalTools && assessment && assessment.trip_id === (tripId ?? activeTripId) && <View style={styles.card}>
       <Text style={styles.strong}>Shadow evaluation · {assessment.evaluation_status}</Text>
       <Text selectable style={styles.body}>{assessment.trip_id}{'\n'}Stay · {assessment.reference_id}</Text>
       {assessment.evaluation && <Text selectable style={styles.body}>

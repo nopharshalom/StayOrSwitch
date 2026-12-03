@@ -1,4 +1,5 @@
 """Local and staging HTTP interface. Live dependencies can be injected for tests."""
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import asynccontextmanager
 from copy import deepcopy
 import hashlib
@@ -20,15 +21,17 @@ from jsonschema import ValidationError
 
 from stayorswitch.app_evaluation import evaluate_app
 from stayorswitch.baseline import evaluate_integration
-from stayorswitch.integration import integrate_supplied
+from stayorswitch.integration import integrate_supplied, route_ids
 from stayorswitch.matching import _epoch, _iso
 from stayorswitch.network import NetworkError
 
 from .contracts import Candidates, Place, PlacesMatches, TripState
 from .places import Places
+from .monitor import evaluate_shadow, pause_reason, trace_for
 from .decisions import present
 from .feeds import LiveEvidence
 from .store import Store
+from .usage import GoogleUsage, ProviderQuotaExceeded
 
 
 logger = logging.getLogger(__name__)
@@ -67,11 +70,15 @@ class StartTrip(Input):
     preview: bool = False
     state: Literal["AT_ORIGIN"] = "AT_ORIGIN"
     monitor_minutes: int = Field(default=20, ge=1, le=20)
+    continuous: bool = False
+    observed_at: float | None = Field(default=None, allow_inf_nan=False)
 
 
 class CheckIn(Input):
     state: Literal["AT_ORIGIN", "WALKING", "WAITING", "ON_TRAIN", "UNKNOWN", "COMPLETED"]
     platform_stop_id: str | None = None
+    observed_at: float | None = Field(default=None, allow_inf_nan=False)
+    observation_id: UUID | None = None
 
 
 class Action(Input):
@@ -84,11 +91,24 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
     trips, sets, device_tokens, calls = {}, {}, {}, {}
     stop = Event()
     tokens = [item.strip() for item in (token or os.getenv("STAYORSWITCH_TOKENS", "")).split(",") if item.strip()]
+    jobs = {}
+    executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="shadow-trip")
+    own_evidence = evidence is None
     store = Store(database or os.getenv("STAYORSWITCH_DB", "backend/local/trips.sqlite3"))
+    usage = GoogleUsage(store, clock)
     evidence = evidence or LiveEvidence()
     places = places or Places()
+    if isinstance(evidence, LiveEvidence):
+        evidence.usage = usage
+    if isinstance(places, Places):
+        places.usage = usage
     place_sessions = {}
     place_calls = {}
+
+    for restored in store.restore(clock()):
+        restored.update(request=None, evaluation=None, pending=False,
+                        monitor_reason="ROUTE_CONTEXT_UNAVAILABLE")
+        trips[restored["id"]] = restored
 
     def refresh(trip):
         now = clock()
@@ -128,16 +148,29 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
             if route["id"] not in ids
         ]
         result = evaluate_app(request, static, snapshots, evidence.estimator, unavailable=unresolved)
+        if trip.get("continuous"):
+            trip["monitor_feeds"] = result["matching"]["feed_status"]
         # Use unfiltered first-leg raw departures where known, because a rider
         # might board a train screened out by the conservative model.
-        if trip["state"] == "WAITING":
+        if trip["state"] == "WAITING" or trip.get("continuous"):
             for route in result["matching"]["itineraries"]:
                 if route["id"] != trip["reference_id"]:
                     continue
                 first = next((leg for leg in route["legs"] if leg["mode"] == "SUBWAY"), {})
-                departures = [_epoch(item["departure_at"]) for item in first.get("candidates", [])]
+                departures = [_epoch(item["departure_at"]) for item in first.get("candidates", [])
+                              if _epoch(item["departure_at"]) >= trip.get("observed_at", now)]
                 if departures:
                     trip["state_expires"] = min(trip["state_expires"], min(departures))
+        if trip.get("continuous"):
+            matches = result["forecasts"]["mta"]["routes"]
+            trip["directional_segments"] = {
+                forecast["id"]: [
+                    {"feed_id": leg["feed_id"], "line": leg["route_id"],
+                     "from_stop_id": leg["from_stop_id"], "to_stop_id": leg["to_stop_id"]}
+                    for leg in forecast.get("selected_legs", [])
+                ]
+                for forecast in matches if forecast.get("selected_legs")
+            } or trip.get("directional_segments", {})
         for forecast in result["forecasts"]["mta"]["routes"]:
             first = next(iter(forecast.get("selected_legs", [])), None)
             if first:
@@ -156,7 +189,7 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                 or prior["notification"] != current["notification"]):
             logger.info("evaluation action=%s basis=%s notification=%s shadow=%s",
                         current["advice"]["action"], current["advice"]["basis"],
-                        current["notification"]["reason"], not rider_advice)
+                        current["notification"]["reason"], not rider_advice or trip.get("shadow_only", False))
         trip["evaluation"] = current
 
     def maybe_push(trip):
@@ -183,19 +216,59 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
         trip["last_sent"] = now
         store.save(trip, reservation=(trip["id"], family, value["recommendation_id"],
                                       _epoch(value["expires_at"])))
+        return trip["id"], trip["owner"], family, device, value
+
+    def send_reserved(reservation):
+        trip_id, owner_id, family, device, value = reservation
         status = "ACCEPTED"
         try:
             if push(device, value) is False:
-                device_tokens.pop(trip["owner"], None)
                 status = "TOKEN_REJECTED"
         except (httpx.HTTPError, OSError, RuntimeError):
             status = "UNCONFIRMED"
             logger.warning("APNs dispatch was not confirmed")
-        store.finish_push(trip["id"], family, status)
+        with store.lock:
+            if status == "TOKEN_REJECTED" and device_tokens.get(owner_id) == device:
+                device_tokens.pop(owner_id, None)
+            store.finish_push(trip_id, family, status)
 
-    def tick():
+    def run_shadow(snapshot):
+        try:
+            reason, feeds = evaluate_shadow(snapshot, clock, evidence, refresh)
+        except (NetworkError, OSError, ValueError, RuntimeError):
+            reason, feeds = "EVIDENCE_UNAVAILABLE", []
+            snapshot["evaluation"] = None
+        with store.lock:
+            current = trips.get(snapshot["id"])
+            cutoff = clock()
+            if current is None or current["revision"] != snapshot["revision"] or (
+                    current["version"] != snapshot["version"] or current["expires"] <= cutoff
+                    or current["state"] in {"STOPPED", "COMPLETED", "EXPIRED"}):
+                return
+            current.update(platforms=snapshot["platforms"], state_expires=snapshot["state_expires"])
+            if segments := snapshot.get("directional_segments"):
+                current["directional_segments"] = segments
+            expired = pause_reason(current, cutoff)
+            snapshot["evaluation"] = None if expired else snapshot.get("evaluation")
+            reason = expired or reason
+            key, trace = trace_for(snapshot, reason, feeds, cutoff)
+            trace = trace if key != current.get("last_trace_key") else None
+            current.update(monitor_reason=reason, evaluation=snapshot.get("evaluation"),
+                           last_trace_key=key, pending=False)
+            store.save_shadow(current, cutoff, trace)
+
+    def tick(*, wait_for_shadow=True):
         with store.lock:
             identifiers = list(trips)
+            for identifier, job in list(jobs.items()):
+                if job.done():
+                    jobs.pop(identifier)
+                    if job.exception():
+                        logger.error("Shadow evaluation failed type=%s", type(job.exception()).__name__)
+            for identifier, trip in trips.items():
+                if trip.get("continuous") and identifier not in jobs and clock() < trip["expires"]:
+                    jobs[identifier] = executor.submit(run_shadow, deepcopy(trip))
+            shadow_jobs = list(jobs.values())
             store.purge(clock())
             for identifier, candidate in list(sets.items()):
                 if clock() >= candidate["expires"]:
@@ -211,34 +284,31 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                     store.save(trip)
                     trips.pop(identifier, None)
                     continue
-                if trip.get("pending"):
-                    snapshot = deepcopy(trip)
-                else:
-                    snapshot = None
-                if snapshot is None and trip.get("shadow_only"):
+                if trip.get("continuous") or (trip.get("shadow_only") and not trip.get("pending")):
                     continue
-                if snapshot is None:
-                    try:
-                        refresh(trip)
-                        maybe_push(trip)
-                    except (NetworkError, OSError, ValueError, RuntimeError):
-                        trip["evaluation"] = None
-                        trip["confirmation"] = None
-                    continue
+                snapshot = deepcopy(trip)
             try:
                 refresh(snapshot)
-            except (NetworkError, OSError, ValueError, RuntimeError):
-                snapshot["evaluation"] = None
+            except (NetworkError, OSError, ValueError, RuntimeError) as error:
+                logger.warning("Legacy evaluation failed type=%s", type(error).__name__)
+                snapshot.update(evaluation=None, confirmation=None)
             with store.lock:
-                if all(trip[key] == snapshot[key] for key in ("state", "version", "expires")):
-                    trip.update(evaluation=snapshot["evaluation"], pending=False,
-                                platforms=snapshot["platforms"], state_expires=snapshot["state_expires"])
-                else:
-                    trip["pending"] = False
+                current = trips.get(identifier)
+                fields = ("state", "version", "expires", "revision")
+                if current is None or any(current.get(key) != snapshot.get(key) for key in fields):
+                    continue
+                current.update(evaluation=snapshot["evaluation"], pending=False,
+                               platforms=snapshot["platforms"], state_expires=snapshot["state_expires"])
+                reservation = maybe_push(current) if not current.get("shadow_only") else None
+            if reservation:
+                send_reserved(reservation)
+
+        if wait_for_shadow:
+            wait(shadow_jobs)
 
     def worker():
         while not stop.wait(10):
-            tick()
+            tick(wait_for_shadow=False)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -249,9 +319,11 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
             yield
         finally:
             stop.set()
-            thread.join(timeout=2)
-            if not thread.is_alive():
-                store.close()
+            thread.join()
+            executor.shutdown()
+            if own_evidence:
+                evidence.close()
+            store.close()
 
     app = FastAPI(title="StayOrSwitch", version="2.0", lifespan=lifespan)
     app.state.monitor_tick = tick
@@ -261,6 +333,10 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
         response = await call_next(request)
         response.headers["X-Request-ID"] = uuid4().hex
         return response
+
+    @app.exception_handler(ProviderQuotaExceeded)
+    async def provider_limit(_, _exc):
+        return JSONResponse({"detail": "GOOGLE_DAILY_QUOTA"}, status_code=429)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_, exc):
@@ -291,7 +367,20 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                 status = "EXPIRED"
             elif status in {"AT_ORIGIN", "WAITING"} and clock() >= trip["state_expires"]:
                 status = "UNKNOWN"
-        return {"trip_id": trip["id"], "reference_id": trip["reference_id"],
+        reason = None
+        lifecycle = status if status in {"STOPPED", "EXPIRED", "COMPLETED"} else "ACTIVE"
+        health = None
+        if trip.get("continuous"):
+            reason = pause_reason(trip, clock()) or trip.get("monitor_reason", "AWAITING_EVALUATION")
+            if lifecycle != "ACTIVE":
+                reason = "TRIP_ENDED"
+            health = ("ENDED" if lifecycle != "ACTIVE" else
+                      "EVALUATING" if reason in {"AWAITING_EVALUATION", "EVALUATED"} else
+                      "PAUSED" if reason in {"RIDER_EVIDENCE_EXPIRED", "RIDER_PHASE_UNSUPPORTED"} else "DEGRADED")
+        return {"lifecycle": lifecycle, "rider_phase": status if lifecycle == "ACTIVE" else None,
+                "monitoring_health": health, "monitoring_reason": reason,
+                "observation_revision": trip.get("revision"),
+                "trip_id": trip["id"], "reference_id": trip["reference_id"],
                 "route_version": trip["version"], "state": status,
                 "waiting_platform": trip.get("platforms", {}).get(trip["reference_id"]),
                 "shadow": not rider_advice or trip.get("preview", False) or trip.get("shadow_only", False),
@@ -327,12 +416,11 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
     def limit_places(account, operation, minute, day):
         now = clock()
         with store.lock:
-            for key in ((account, operation), (None, operation)):
-                recent = [stamp for stamp in place_calls.get(key, []) if now - stamp < 86400]
-                limit = int(os.getenv("STAYORSWITCH_PLACES_DAILY_CAP", "250")) if key[0] is None else day
-                if len(recent) >= limit or (key[0] and sum(now - stamp < 60 for stamp in recent) >= minute):
-                    raise HTTPException(429, "PLACES_QUOTA")
-                place_calls[key] = recent + [now]
+            key = (account, operation)
+            recent = [stamp for stamp in place_calls.get(key, []) if now - stamp < 86400]
+            if len(recent) >= day or sum(now - stamp < 60 for stamp in recent) >= minute:
+                raise HTTPException(429, "PLACES_QUOTA")
+            place_calls[key] = recent + [now]
 
     @app.post("/v2/places/autocomplete", response_model=PlacesMatches)
     def autocomplete(body: SearchPlaces, authorization: str | None = Header(None)):
@@ -419,9 +507,14 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
         except (NetworkError, OSError, ValueError, RuntimeError):
             raise HTTPException(503, "PROVIDER_UNAVAILABLE") from None
         request = result["request"]
+        reasons = sorted({issue["code"] for issue in result.get("issues", [])})
+        if reasons:
+            logger.info("candidate normalization issues=%s", sorted({
+                (issue["code"], issue.get("path", "")) for issue in result.get("issues", [])
+            }))
         if not request:
             return {"candidate_set_id": None, "routes": [],
-                    "reason": "UNSUPPORTED_OR_INCOMPLETE" if result.get("issues") else "NO_ROUTES"}
+                    "reason": "NO_ROUTES" if not reasons or reasons == ["NO_ROUTES"] else "UNSUPPORTED_OR_INCOMPLETE"}
         key = uuid4().hex
         issue_routes = {}
         uncertain_access = set()
@@ -480,18 +573,29 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                               if leg["mode"] == "SUBWAY"), None)
             if key and departure and now >= _epoch(departure):
                 raise HTTPException(410, "REFERENCE_DEPARTED")
+            continuous = body.continuous and not body.preview
+            if continuous and (body.observed_at is None or not now - 60 < body.observed_at <= now + 5):
+                raise HTTPException(422, "FRESH_ORIGIN_REQUIRED")
+            observed_at = min(now, body.observed_at) if continuous else now
+            planned = route.get("provider_eta")
+            duration = max(1800, min(7200, _epoch(planned) - now + 1800)) if planned else 1800
             trip = dict(found, id=uuid4().hex, reference_id=body.selected_route_id,
-                        version=1, state=body.state, state_expires=now + 60,
-                        evidence_expires=found["expires"], expires=now + 60 * body.monitor_minutes,
+                        version=1, state=body.state, state_expires=observed_at + 60,
+                        evidence_expires=found["expires"],
+                        expires=now + (duration if continuous else 60 * body.monitor_minutes),
+                        continuous=continuous, revision=0, observed_at=observed_at,
+                        watch_lines=route_ids(found["request"]),
+                        destination_id=found["request"]["destination"]["id"],
+                        selected_pattern=service_pattern(route),
                         action=None, receipts={}, suppressed=[], last_sent=0, evaluation=None, platforms={},
-                        preview=body.preview, pending=bool(key), shadow_only=bool(key))
+                        preview=body.preview, pending=bool(key) or continuous, shadow_only=bool(key) or continuous)
             store.create_trip(trip, key, fingerprint, now)
             for old in trips.values():
                 if (old["owner"] == account and old.get("preview", False) == body.preview
                         and old["state"] not in {"STOPPED", "COMPLETED", "EXPIRED"}):
                     old.update(state="STOPPED", expires=now, evaluation=None)
             trips[trip["id"]] = trip
-            if not key:
+            if not key and not continuous:
                 try:
                     refresh(trip)
                 except (NetworkError, OSError, ValueError, RuntimeError):
@@ -508,17 +612,31 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
         with store.lock:
             trip = load(identifier, owner(authorization))
             now = clock()
-            if not trip["request"] or now >= trip["expires"] or trip["state"] in {"STOPPED", "COMPLETED"}:
+            if (not trip["request"] and not trip.get("continuous")) or now >= trip["expires"] or trip["state"] in {"STOPPED", "COMPLETED"}:
                 raise HTTPException(410, "TRIP_ENDED")
+            if trip.get("continuous"):
+                if body.observation_id and str(body.observation_id) == trip.get("observation_id"):
+                    return state(trip)
+                if body.observed_at is None or not trip["observed_at"] < body.observed_at <= now + 5:
+                    raise HTTPException(422, "INVALID_OBSERVATION_TIME")
+                if now - body.observed_at >= (90 if body.state == "WAITING" else 60):
+                    raise HTTPException(422, "RIDER_EVIDENCE_EXPIRED")
+            observed_at = min(now, body.observed_at) if trip.get("continuous") else now
             if body.state == "WAITING" and (not body.platform_stop_id or
                     body.platform_stop_id != trip["platforms"].get(trip["reference_id"])):
                 raise HTTPException(422, "PLATFORM_REQUIRED")
-            trip.update(state=body.state, platform=body.platform_stop_id,
-                        state_expires=now + (90 if body.state == "WAITING" else 60),
+            trip.update(revision=trip.get("revision", 0) + 1, observed_at=observed_at,
+                        observation_id=str(body.observation_id) if body.observation_id else None,
+                        pending=trip.get("continuous", False),
+                        monitor_reason="AWAITING_EVALUATION",
+                        state=body.state, platform=body.platform_stop_id,
+                        state_expires=observed_at + (90 if body.state == "WAITING" else 60),
                         evaluation=None, confirmation=None)
             if body.state == "COMPLETED":
                 trip["expires"] = now
             store.save(trip)
+            if trip.get("continuous"):
+                return state(trip)
             try:
                 refresh(trip)
             except (NetworkError, OSError, ValueError, RuntimeError):
@@ -535,6 +653,8 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                 if receipt != fingerprint:
                     raise HTTPException(409, "IDEMPOTENCY_CONFLICT")
                 return state(trip)
+            if trip.get("continuous"):
+                raise HTTPException(409, "SHADOW_ONLY")
             if trip["version"] != body.route_version:
                 raise HTTPException(409, "ROUTE_SUPERSEDED")
             if (not trip.get("evaluation") or trip["evaluation"]["recommendation_id"] != recommendation or

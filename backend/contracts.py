@@ -130,6 +130,11 @@ class Evaluation(Wire):
 
 
 class TripState(Wire):
+    lifecycle: Literal["ACTIVE", "COMPLETED", "STOPPED", "EXPIRED"] = "ACTIVE"
+    rider_phase: str | None = None
+    monitoring_health: Literal["EVALUATING", "PAUSED", "DEGRADED", "ENDED"] | None = None
+    monitoring_reason: str | None = None
+    observation_revision: int | None = None
     trip_id: str
     reference_id: str
     route_version: int

@@ -104,3 +104,41 @@ Edit `assets/branding/logo.svg` and regenerate PNGs with
 `python3 scripts/export-branding.py` (requires Pillow). Expo prebuild generates
 the native icon and splash from the checked-in assets. Test the icon, cold
 startup, and the notification content extension together in a signed Release.
+
+## Milestone 2 phone checks
+
+1. For a manual preview, search for **Times Square**. Tap **Change origin**
+   and select **Hayden LIC Apartments**. Confirm the **Preview from**
+   label and review the route before opening Maps.
+2. Tap **Save commute** on the intended route. Return to a fresh home screen
+   and tap **Open saved commute**. Resolve the origin and confirm that fresh
+   candidates appear. The saved service pattern is used when it matches a
+   fresh option.
+3. Open **Try the Times Square demo**. While Maps is visible, hold the
+   notification to expand it. Verify the N and 7 badges and both actions.
+   On separate runs, check that Stay leaves the Maps screen alone and Switch
+   keeps Times Square as the destination.
+4. Reopen in Airplane Mode with Wi-Fi off. Use **Run demo here** if Maps
+   cannot open, and verify the local alert and decision. Restore connectivity
+   before attempting fresh Google Maps directions.
+
+Record different outcomes for app registration, Maps handoff, and actual
+transit guidance. See the [team handoff](../STAYORSWITCH_TEAM_HANDOFF.md) for
+live evidence and the remaining device checks.
+
+
+### Monitoring in the live pilot
+
+**Continue in Google Maps** starts a current-location shadow trip. Reopening
+StayOrSwitch restores its status. **Stop monitoring** ends the server session.
+A quiet or unavailable rider observation can pause ETA scoring while the trip
+remains registered. This build uses the initial origin observation and does not
+infer boarding from a Maps launch. Manual-origin previews stay hypothetical.
+The offline Times Square demo is available independently of the live pilot.
+
+When reusing a generated iOS workspace, verify that `ios/Podfile.lock`
+includes `ExpoCrypto`, `ExpoLocation`, and `ExpoSplashScreen`. If the
+workspace predates live search or branding, regenerate it with
+`npx expo prebuild --platform ios` and rebuild before installing the
+Release. A successful Xcode compile alone does not detect missing
+JavaScript-facing Expo modules.

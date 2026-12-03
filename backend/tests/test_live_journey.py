@@ -92,7 +92,18 @@ class LiveJourneyTests(unittest.TestCase):
                 }).json()
                 planned = candidates["routes"][0]
                 self.assertEqual(1510, planned["planned_seconds"])
-                self.assertEqual({"placeId": "synthetic-place"}, Provider.routes_requests[-1]["destination"])
+                self.assertEqual({"location": DESTINATION_POINT}, Provider.routes_requests[-1]["destination"])
+                # Saved commutes match the service pattern, not a stale
+                # candidate ID tied to the first origin coordinates.
+                moved_origin = dict(ORIGIN_POINT["latLng"])
+                moved_origin["latitude"] += 0.00005
+                refreshed_candidates = client.post("/v2/candidates", json={
+                    "origin": {"label": "Nearby origin", **moved_origin}, "destination": destination,
+                }).json()
+                refreshed_route = refreshed_candidates["routes"][0]
+                self.assertNotEqual(candidates["candidate_set_id"], refreshed_candidates["candidate_set_id"])
+                self.assertNotEqual(planned["id"], refreshed_route["id"])
+                self.assertEqual(planned["pattern_id"], refreshed_route["pattern_id"])
                 start = {"candidate_set_id": candidates["candidate_set_id"], "selected_route_id": planned["id"],
                          "idempotency_key": str(uuid4())}
                 created = client.post("/v2/trips", json=start).json()

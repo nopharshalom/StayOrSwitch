@@ -24,6 +24,20 @@ class Store:
                 trip_id TEXT NOT NULL, PRIMARY KEY(owner, request_key)
             )
         """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS google_usage (
+                id INTEGER PRIMARY KEY, operation TEXT NOT NULL, attempted_at REAL NOT NULL,
+                outcome TEXT NOT NULL
+            )
+        """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS shadow_traces (
+                id INTEGER PRIMARY KEY, trip_id TEXT NOT NULL, cutoff REAL NOT NULL,
+                body TEXT NOT NULL
+            )
+        """)
+        self.db.execute("CREATE INDEX IF NOT EXISTS shadow_traces_trip ON shadow_traces(trip_id, id)")
+        self.db.execute("CREATE INDEX IF NOT EXISTS google_usage_period ON google_usage(operation, attempted_at)")
         self.db.execute("UPDATE push_outbox SET status='ABANDONED' WHERE status='PENDING'")
         self.db.commit()
 
@@ -39,6 +53,10 @@ class Store:
         )}
         persisted["preview"] = trip.get("preview", False)
         persisted["shadow_only"] = trip.get("shadow_only", False)
+        for key in ("continuous", "revision", "observed_at", "observation_id", "platform", "platforms", "watch_lines",
+                    "destination_id", "selected_pattern", "directional_segments", "evidence_expires", "monitor_reason", "last_trace_key"):
+            if key in trip:
+                persisted[key] = trip[key]
         self.db.execute("INSERT OR REPLACE INTO trips VALUES (?, ?, ?)",
                         (trip["id"], trip["owner"], json.dumps(persisted)))
 
@@ -47,6 +65,21 @@ class Store:
             if reservation is not None:
                 self.db.execute("INSERT INTO push_outbox VALUES (?, ?, ?, ?, 'PENDING')", reservation)
             self._write(trip)
+
+    def restore(self, now):
+        rows = self.db.execute("""
+            SELECT body FROM trips WHERE json_extract(body, '$.continuous') = 1
+              AND json_extract(body, '$.expires') > ?
+              AND json_extract(body, '$.state') NOT IN ('STOPPED', 'COMPLETED', 'EXPIRED')
+        """, (now,))
+        return [json.loads(row[0]) for row in rows]
+
+    def save_shadow(self, trip, cutoff, trace=None):
+        with self.db:
+            self._write(trip)
+            if trace is not None:
+                self.db.execute("INSERT INTO shadow_traces(trip_id, cutoff, body) VALUES (?, ?, ?)",
+                                (trip["id"], cutoff, json.dumps(trace)))
 
     def creation_receipt(self, owner, key):
         return self.db.execute(
@@ -73,6 +106,7 @@ class Store:
 
     def purge(self, now):
         with self.db:
+            self.db.execute("DELETE FROM shadow_traces WHERE cutoff < ?", (now - 604800,))
             self.db.execute("DELETE FROM push_outbox WHERE expires < ?", (now - 86400,))
             self.db.execute("DELETE FROM trips WHERE json_extract(body, '$.expires') < ?", (now - 86400,))
 

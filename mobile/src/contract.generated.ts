@@ -259,6 +259,10 @@ export interface components {
         };
         /** CheckIn */
         CheckIn: {
+            /** Observation Id */
+            observation_id?: string | null;
+            /** Observed At */
+            observed_at?: number | null;
             /** Platform Stop Id */
             platform_stop_id?: string | null;
             /**
@@ -463,6 +467,11 @@ export interface components {
         StartTrip: {
             /** Candidate Set Id */
             candidate_set_id: string;
+            /**
+             * Continuous
+             * @default false
+             */
+            continuous: boolean;
             /** Idempotency Key */
             idempotency_key?: string | null;
             /**
@@ -470,6 +479,8 @@ export interface components {
              * @default 20
              */
             monitor_minutes: number;
+            /** Observed At */
+            observed_at?: number | null;
             /**
              * Preview
              * @default false
@@ -496,12 +507,26 @@ export interface components {
             /** Expires At */
             expires_at: string;
             /**
+             * Lifecycle
+             * @default ACTIVE
+             * @enum {string}
+             */
+            lifecycle: "ACTIVE" | "COMPLETED" | "STOPPED" | "EXPIRED";
+            /** Monitoring Health */
+            monitoring_health?: ("EVALUATING" | "PAUSED" | "DEGRADED" | "ENDED") | null;
+            /** Monitoring Reason */
+            monitoring_reason?: string | null;
+            /** Observation Revision */
+            observation_revision?: number | null;
+            /**
              * Preview
              * @default false
              */
             preview: boolean;
             /** Reference Id */
             reference_id: string;
+            /** Rider Phase */
+            rider_phase?: string | null;
             /** Route Version */
             route_version: number;
             /** Shadow */
