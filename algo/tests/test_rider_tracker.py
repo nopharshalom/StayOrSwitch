@@ -119,7 +119,7 @@ class RiderTrackerTests(unittest.TestCase):
             "watch_lines": ["N", "W"],
         }
 
-    def test_underground_gap_case_a_singleton_compatibility_does_not_confirm_occupancy(self):
+    def test_underground_gap_and_delayed_forecasts_preserve_ambiguity(self):
         t_n1 = make_trip("048000_N..N", "N", 120,
                          [("S0N", 120), ("S1N", 180), ("S2N", 240), ("S3N", 360), ("S4N", 480)])
         t_w1 = make_trip("048600_W..N", "W", 370,
@@ -166,22 +166,28 @@ class RiderTrackerTests(unittest.TestCase):
         self.assertEqual(3, len(st_live_400["plausible_trains"]))
         self.assertFalse(st_live_400["retroactive_advice_blocked"])
 
-        # 4. At t=540, buffered observations arrive (S2 at t=240, S3 at t=360): W1 & N2 hadn't left S0 yet!
-        # Only N1 survives; without positive boarding confirmation (Case A), occupancy is NOT confirmed.
+        # Delayed fixes cannot replay through a later checkpoint. Predicted
+        # departures cannot disprove either W1 or N2 in reconstruction.
         obs_case_a = obs_buffered + [obs_gps("e3", 360, "S3", self.static, acc=20.0, rec_off=540)]
         st_a, _ = advance_tracker(static_data=self.static, snapshots=snaps,
                                   intended_segments=self.segments, observations=obs_case_a,
                                   cutoff=T0 + 540, route_context=self.ctx, previous_checkpoint=ck_400)
-        self.assertEqual(1, len(st_a["plausible_trains"]))
-        self.assertIsNotNone(st_a["singleton_compatible_train_id"])
+        self.assertEqual(3, len(st_a["plausible_trains"]))
+        self.assertIsNone(st_a["singleton_compatible_train_id"])
         self.assertIsNone(st_a["confirmed_train_id"])
         self.assertFalse(st_a["physical_occupancy_established"])
-        self.assertEqual("POSSIBLY_RIDING", st_a["rider_phase"])
         self.assertTrue(st_a["off_plan_plausible"])
         self.assertTrue(st_a["retroactive_advice_blocked"])
-        self.assertIn("SINGLETON_COMPATIBLE_OCCUPANCY_UNCONFIRMED", st_a["abstention_reasons"])
+        self.assertFalse(st_a["is_reconstruction"])
+        self.assertEqual(_iso(T0 + 50), st_a["rider_observed_at"])
+        replay, _ = advance_tracker(static_data=self.static, snapshots=snaps,
+                                    intended_segments=self.segments, observations=obs_case_a,
+                                    cutoff=T0 + 540, route_context=self.ctx, reconstruction=True)
+        self.assertEqual(3, len(replay["plausible_trains"]))
+        self.assertTrue(replay["is_reconstruction"])
+        self.assertIsNone(replay["confirmed_train_id"])
 
-    def test_underground_gap_case_b_supported_resolution_with_positive_boarding(self):
+    def test_rider_confirmation_establishes_line_level_boarding_only(self):
         t_n1 = make_trip("048000_N..N", "N", 120,
                          [("S0N", 120), ("S1N", 240), ("S2N", 360), ("S3N", 480), ("S4N", 600)])
         t_n2 = make_trip("048600_N..N", "N", 900,
@@ -189,7 +195,7 @@ class RiderTrackerTests(unittest.TestCase):
         snaps = [train_snapshot([t_n1, t_n2], 60), train_snapshot([t_n2], 540)]
         obs = [
             obs_gps("e1", 50, "S0", self.static, acc=15.0),
-            {"event_id": "conf-1", "route_version": 1, "observed_at": T0 + 130, "received_at": T0 + 540,
+            {"event_id": "conf-1", "route_version": 1, "observed_at": T0 + 535, "received_at": T0 + 540,
              "source": "RIDER_CONFIRMATION", "reported_line": "N", "reported_direction": "N"},
             obs_gps("e2", 360, "S2", self.static, acc=20.0, rec_off=540),
             obs_gps("e3", 480, "S3", self.static, acc=20.0, rec_off=540),
@@ -200,9 +206,10 @@ class RiderTrackerTests(unittest.TestCase):
         self.assertEqual("RIDING", st_b["rider_phase"])
         self.assertEqual("RIDING_CONFIRMED", st_b["physical_state"])
         self.assertTrue(st_b["physical_occupancy_established"])
-        self.assertIsNotNone(st_b["confirmed_train_id"])
-        self.assertEqual(st_b["singleton_compatible_train_id"], st_b["confirmed_train_id"])
-        self.assertEqual("CONFIRMED_TRAIN", st_b["occupancy_confidence"])
+        self.assertIsNotNone(st_b["singleton_compatible_train_id"])
+        self.assertIsNone(st_b["confirmed_train_id"])
+        self.assertEqual("RIDER_REPORTED", st_b["occupancy_confidence"])
+        self.assertFalse(st_b["stations_reachable_by_all"])
         self.assertTrue(st_b["retroactive_advice_blocked"])
 
     def test_parallel_road_travel_retains_off_plan_and_abstains(self):
@@ -405,5 +412,42 @@ class RiderTrackerTests(unittest.TestCase):
                                      observations=[obs_gps("e1", 240, "S2", self.static),
                                                    obs_gps("e2", 590, "S4", self.static, acc=20.0)],
                                      cutoff=T0 + 600, route_context=self.ctx)
-        self.assertEqual("TRANSFERRING", st_xfer["rider_phase"])
-        self.assertEqual("TRANSFERRING", st_xfer["physical_state"])
+        self.assertEqual("POSSIBLY_RIDING", st_xfer["rider_phase"])
+        self.assertFalse(st_xfer["physical_occupancy_established"])
+        self.assertFalse(st_xfer["stations_reachable_by_all"])
+
+    def test_future_receipt_and_checkpoint_do_not_leak_across_cutoffs(self):
+        event = obs_gps("future", 60, "S2", self.static, rec_off=81)
+        future_feed = train_snapshot([make_trip("048000_N..N", "N", 65,
+                                               [("S0N", 65), ("S4N", 500)])], 81)
+        state, _ = advance_tracker(static_data=self.static, snapshots=[future_feed],
+                                   intended_segments=self.segments, observations=[event],
+                                   cutoff=T0 + 80, route_context=self.ctx)
+        self.assertIsNone(state["rider_observed_at"])
+        self.assertEqual([], state["plausible_trains"])
+        _, ck = advance_tracker(static_data=self.static, snapshots=[future_feed],
+                                intended_segments=self.segments, observations=[event],
+                                cutoff=T0 + 85, route_context=self.ctx)
+        replayed, _ = advance_tracker(static_data=self.static, snapshots=[future_feed],
+                                      intended_segments=self.segments, observations=[event],
+                                      cutoff=T0 + 80, route_context=self.ctx, previous_checkpoint=ck)
+        self.assertEqual(state, replayed)
+
+    def test_platform_checkin_and_road_progress_do_not_confirm_boarding(self):
+        train = make_trip("048000_N..N", "N", 120, [("S0N", 120), ("S4N", 600)], skipped=("S4N",))
+        wrong_platform = {"event_id": "checkin", "observed_at": T0 + 100, "source": "LEGACY_CHECKIN",
+                          "state": "WAITING", "platform_stop_id": "S0S"}
+        points = [obs_gps("road-a", 180, "S1", self.static), obs_gps("road-b", 210, "S2", self.static)]
+        state, _ = advance_tracker(static_data=self.static, snapshots=[train_snapshot([train], 110)],
+                                   intended_segments=self.segments, observations=[wrong_platform, *points],
+                                   cutoff=T0 + 220, route_context=self.ctx)
+        self.assertNotEqual("PLATFORM_REPORTED", state["boarding_evidence"])
+        self.assertFalse(state["physical_occupancy_established"])
+        self.assertNotIn("S4N", [stop["stop_id"] for stop in state["stations_reachable_by_some"]])
+        self.assertFalse(state["stations_reachable_by_all"])
+        right_platform = dict(wrong_platform, platform_stop_id="S0N")
+        after_platform, _ = advance_tracker(static_data=self.static, snapshots=[train_snapshot([train], 110)],
+                                           intended_segments=self.segments, observations=[right_platform, *points],
+                                           cutoff=T0 + 220, route_context=self.ctx)
+        self.assertEqual("PLATFORM_REPORTED", after_platform["boarding_evidence"])
+        self.assertFalse(after_platform["physical_occupancy_established"])

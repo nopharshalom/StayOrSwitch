@@ -160,7 +160,9 @@ not detect missing JavaScript-facing Expo modules.
   `.completeFileProtectionUntilFirstUserAuthentication` (capped at 400 events
   with explicit `buffer_overflow` gap marking). The active upload bearer token
   is stored in Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and
-  cleared on stop, expiry, or `401`. Temporary upload files are deleted after
+  scoped to the trip. A pending offline stop retains its credential through
+  acknowledgement. It is cleared on confirmed stop, expiry, or `401`.
+  Temporary upload files are deleted after
   background `URLSession` completion or cancellation.
 - **Local-first stop & consent:** **Stop monitoring** halts Core Location and
   purges buffered coordinates immediately even when offline, persisting a
@@ -170,5 +172,37 @@ not detect missing JavaScript-facing Expo modules.
 - **Tailscale cellular check:** With `EXPO_PUBLIC_STAYORSWITCH_API_URL=https://rahuls-macbook-pro.tailaea7ff.ts.net`,
   Safari on the physical iPhone (Wi-Fi off, cellular data on) verified
   `GET /health` returning `{"status":"ok"}`. Authenticated app connectivity,
-  trip restoration, **Stop monitoring**, and Milestone 4A physical-device checks
-  remain pending Release installation on the phone.
+  succeeded on the installed audit Release. Confirm Wi-Fi was off for an
+  app-level cellular pass. Trip restoration, **Stop monitoring**, and location
+  behavior still need the device checks below.
+
+
+### Physical 4A closeout
+
+The existing Tailscale approval and the owner's successful cellular Safari
+health check are sufficient to begin app testing. Use the signed pilot build.
+
+1. Disable Wi-Fi, leave cellular and Tailscale connected, and open the app.
+   Verify the saved pilot credential displays **Pilot connected**. To exercise
+   authentication without a Google call, enter your existing pilot credential
+   if prompted and confirm that access succeeds.
+2. In NYC, select a current-location subway route. Confirm it and grant
+   **Allow monitoring for this trip**. Open Maps and look for the iOS location
+   indicator. Walk above ground, lock and unlock, and check that the app still
+   reports the same trip on return. Record app status and observed timestamps.
+3. With that trip running, interrupt connectivity, take a short walk and
+   reconnect. Check buffering and eventual upload. Repeat offline and tap
+   **Stop monitoring** before reconnecting. Location collection should end
+   locally. After going online, verify the pending stop clears and the server
+   reports **Stopped**. Reopening the app should not revive a stopped trip.
+4. On separate trips, force-quit and reopen, revoke location permission in
+   Settings, and leave a trip beyond expiry while the phone is locked. Record
+   observed collection, restoration, error and upload behavior. Background
+   execution and relaunch timing are controlled by iOS.
+5. In Airplane Mode try the Times Square demo and expand its native card.
+   Run Stay and Switch separately. Validate actual Maps handoff with
+   connectivity when needed.
+
+Outside NYC, use the demo and transport checks or a separate fixture backend
+and test build for location mechanics. Classify a walk with a fixture route as
+a device test. Manual previews never stand in for observed subway travel.

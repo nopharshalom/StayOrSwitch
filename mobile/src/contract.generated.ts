@@ -418,6 +418,11 @@ export interface components {
             max_arrival_at?: string | null;
             /** Min Arrival At */
             min_arrival_at?: string | null;
+            /**
+             * Reachable From All Positions
+             * @default false
+             */
+            reachable_from_all_positions: boolean;
             /** Station Family Id */
             station_family_id: string;
             /** Stop Id */
@@ -474,7 +479,7 @@ export interface components {
              * Occupancy Confidence
              * @enum {string}
              */
-            occupancy_confidence: "NONE" | "AMBIGUOUS" | "CONFIRMED_TRAIN" | "OFF_PLAN";
+            occupancy_confidence: "NONE" | "AMBIGUOUS" | "CONFIRMED_TRAIN" | "RIDER_REPORTED" | "OFF_PLAN";
             /** Off Plan Plausible */
             off_plan_plausible: boolean;
             /** Physical Occupancy Established */
@@ -694,6 +699,8 @@ export interface components {
         };
         /** TrainHypothesisSummary */
         TrainHypothesisSummary: {
+            /** Acquired At */
+            acquired_at?: string | null;
             /**
              * Alighting Skipped
              * @default false
@@ -731,6 +738,8 @@ export interface components {
             reachable_stations: components["schemas"]["HypothesisReachableStation"][];
             /** Shared Track Alternative */
             shared_track_alternative: boolean;
+            /** Source Updated At */
+            source_updated_at?: string | null;
             /**
              * Timing Bounded
              * @default false
@@ -993,6 +1002,7 @@ export interface operations {
             query?: never;
             header?: {
                 authorization?: string | null;
+                "x-stayorswitch-client"?: string | null;
             };
             path?: never;
             cookie?: never;

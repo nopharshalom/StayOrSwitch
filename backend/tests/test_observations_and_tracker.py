@@ -59,9 +59,9 @@ class ObservationAndTrackerTests(TestCase):
             item["timestamp"] = self.now - 10
         return dict(snapshot([t1, t2], feed=feed), fetched_at=_iso(self.now), source_updated_at=_iso(self.now - 5))
 
-    def app(self):
+    def app(self, token="pilot-a,pilot-b"):
         return TestClient(create_app(evidence=self.cache, database=self.database,
-                                    clock=lambda: self.now, token="pilot-a,pilot-b"))
+                                    clock=lambda: self.now, token=token))
 
     def start(self, client, headers, *, consent=True, preview=False):
         cands = client.post("/v2/candidates", headers=headers,
@@ -165,8 +165,8 @@ class ObservationAndTrackerTests(TestCase):
             client.app.state.monitor_tick()
             state2 = client.get(f"/v2/trips/{tid}", headers=headers).json()
             self.assertEqual("BOARDING_UNCERTAIN", state2["rider_phase"])
-            self.assertIsNotNone(state2["confirmation_prompt"])
-            self.assertEqual("F", state2["confirmation_prompt"]["line"])
+            self.assertIsNone(state2["confirmation_prompt"])
+            self.assertEqual("RIDER_EVIDENCE_EXPIRED", state2["monitoring_reason"])
 
             # Decline prompt once -> no longer re-prompted.
             client.post(f"/v2/trips/{tid}/observations", headers=headers, json={
@@ -193,7 +193,8 @@ class ObservationAndTrackerTests(TestCase):
             self.assertIsNotNone(restored["inferred_state"])
             self.assertIsNone(restored["evaluation"])
             self.assertEqual("PAUSED", restored["monitoring_health"])
-            self.assertEqual("ON_TRAIN_COMPARISON_PENDING_4B", restored["monitoring_reason"])
+            self.assertEqual("RIDER_EVIDENCE_EXPIRED", restored["monitoring_reason"])
+            self.assertIn("HISTORICAL_SNAPSHOTS_UNAVAILABLE", restored["inferred_state"]["abstention_reasons"])
 
             # Permission revocation -> RIDER_PERMISSION_REVOKED; delayed obs cannot override it.
             self.now += 20
@@ -202,10 +203,14 @@ class ObservationAndTrackerTests(TestCase):
                                   "source": "PERMISSION_STATUS", "permission_revoked": True}],
             })
             self.now += 10
-            restarted.post(f"/v2/trips/{tid}/observations", headers=headers, json={
+            late = restarted.post(f"/v2/trips/{tid}/observations", headers=headers, json={
                 "observations": [{"event_id": str(uuid4()), "route_version": 1, "observed_at": self.now - 25,
                                   "source": "IOS_BACKGROUND_LOCATION", "latitude": 40.7660, "longitude": -73.9400}],
             })
+            self.assertEqual(410, late.status_code)
+            with closing(sqlite3.connect(self.database)) as db:
+                self.assertEqual([("PERMISSION_STATUS",)], db.execute(
+                    "SELECT source FROM trip_observations WHERE trip_id=?", (tid,)).fetchall())
             restarted.app.state.monitor_tick()
             revoked = restarted.get(f"/v2/trips/{tid}", headers=headers).json()
             self.assertEqual("RIDER_PERMISSION_REVOKED", revoked["monitoring_reason"])
@@ -233,7 +238,8 @@ class ObservationAndTrackerTests(TestCase):
                 self.now += 5
                 ack = client.post(f"/v2/trips/{tid}/observations", headers=headers, json={
                     "observations": [{"event_id": str(uuid4()), "route_version": 1, "observed_at": self.now,
-                                      "source": "IOS_BACKGROUND_LOCATION", "latitude": 40.7500, "longitude": -73.9400}],
+                                      "source": "IOS_BACKGROUND_LOCATION", "latitude": 40.7500, "longitude": -73.9400,
+                                      "horizontal_accuracy_meters": 20.0}],
                 })
                 self.assertEqual(200, ack.status_code)
                 self.assertEqual(1, ack.json()["observation_revision"])
@@ -242,3 +248,46 @@ class ObservationAndTrackerTests(TestCase):
             client.app.state.monitor_tick()
             res = client.get(f"/v2/trips/{tid}", headers=headers).json()
             self.assertEqual(1, res["observation_revision"])
+
+
+    def test_auth_revocation_expiry_and_stream_limit(self):
+        headers = {"Authorization": "Bearer pilot-a"}
+        with self.app() as client:
+            active = self.start(client, headers).json()
+            url = f"/v2/trips/{active['trip_id']}"
+            event = {"event_id": str(uuid4()), "route_version": 1, "observed_at": self.now,
+                     "source": "IOS_BACKGROUND_LOCATION", "latitude": 40.75,
+                     "longitude": -73.94, "horizontal_accuracy_meters": 12}
+            streamed = client.post(url + "/observations", headers=headers,
+                                   content=iter((b" " * 32000, b" " * 34000)))
+            self.assertEqual(413, streamed.status_code)
+            self.assertEqual(0, client.get(url, headers=headers).json()["observation_revision"])
+            self.assertEqual([event["event_id"]], client.post(url + "/observations", headers=headers,
+                             json={"observations": [event]}).json()["accepted"])
+
+        with self.app(token="pilot-b") as restarted:
+            self.assertEqual(401, restarted.get(url, headers=headers).status_code)
+            self.assertEqual(401, restarted.post(url + "/observations", headers=headers,
+                                                 json={"observations": [event]}).status_code)
+            self.now += 7210
+            restarted.app.state.monitor_tick()
+            with closing(sqlite3.connect(self.database)) as db:
+                self.assertEqual(0, db.execute("SELECT count(*) FROM trip_observations").fetchone()[0])
+
+    def test_observation_transaction_failure_does_not_advance_api_revision(self):
+        from backend.store import Store
+
+        headers = {"Authorization": "Bearer pilot-a"}
+        with self.app() as client:
+            active = self.start(client, headers).json()
+            url = f"/v2/trips/{active['trip_id']}"
+            event = {"event_id": str(uuid4()), "route_version": 1, "observed_at": self.now,
+                     "source": "RIDER_CONFIRMATION", "reported_line": "F"}
+            # Raise after INSERT but before the revision write.
+            with patch.object(Store, "_write", side_effect=sqlite3.OperationalError):
+                with self.assertRaises(sqlite3.OperationalError):
+                    client.post(url + "/observations", headers=headers, json={"observations": [event]})
+            self.assertEqual(0, client.get(url, headers=headers).json()["observation_revision"])
+            ack = client.post(url + "/observations", headers=headers, json={"observations": [event]}).json()
+            self.assertEqual([event["event_id"]], ack["accepted"])
+            self.assertEqual(1, ack["observation_revision"])

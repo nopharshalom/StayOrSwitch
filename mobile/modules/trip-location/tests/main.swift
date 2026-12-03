@@ -24,14 +24,18 @@ precondition(afterOverflow.observations.last?.eventId == "ev-6")
 precondition(afterOverflow.observations.last?.bufferOverflow == true)
 
 // 2. Temp upload batch file creation & cleanup.
-let tempFile = try store.writeUploadTempBatch(afterOverflow.observations)
+let oldUpload = UUID()
+let newUpload = UUID()
+let tempFile = try store.writeUploadTempBatch(afterOverflow.observations, uploadId: oldUpload)
+let newFile = try store.writeUploadTempBatch(afterOverflow.observations, uploadId: newUpload)
 precondition(FileManager.default.fileExists(atPath: tempFile.path))
-store.deleteUploadTempFile()
+store.deleteUploadTempFile(oldUpload)
+precondition(FileManager.default.fileExists(atPath: newFile.path))
 precondition(!FileManager.default.fileExists(atPath: tempFile.path))
 
 // 3. Apply ACK: accepted + duplicates + permanent rejection pruned; retryable events preserved.
 let acked = try store.applyAck(
-  tripId: "trip-1", accepted: ["ev-0"], duplicates: ["ev-3"], permanentlyRejected: ["ev-4"]
+  tripId: "trip-1", accepted: ["EV-0"], duplicates: ["EV-3"], permanentlyRejected: ["EV-4"]
 )!
 precondition(acked.observations.map(\.eventId) == ["ev-5", "ev-6"])
 
@@ -66,5 +70,30 @@ let atExp = try store.expireIfNeeded(now: now + 200)
 precondition(atExp == nil)
 let postExpSession = try store.readSession()
 precondition(postExpSession == nil)
+
+// A stale callback or a prior route version never adds coordinates to a new session.
+_ = try store.startSession(tripId: "trip-4", routeVersion: 2, apiBaseUrl: "https://example.ts.net",
+                           expiresAt: now + 120, startedAt: now + 10)
+func event(_ id: String, _ time: Double, _ version: Int, revoked: Bool = false) -> PendingObservation {
+  PendingObservation(eventId: id, routeVersion: version, observedAt: time, recordedAt: now + 20,
+    source: revoked ? "PERMISSION_STATUS" : "IOS_BACKGROUND_LOCATION",
+    latitude: revoked ? nil : 40.76, longitude: revoked ? nil : -73.94,
+    horizontalAccuracyMeters: revoked ? nil : 20, speedMetersPerSecond: nil, courseDegrees: nil,
+    reducedAccuracy: false, permissionRevoked: revoked, bufferOverflow: false)
+}
+let beforeStart = try store.enqueue(event("stale", now, 2), for: "trip-4", now: now + 20)
+let oldVersion = try store.enqueue(event("old", now + 20, 1), for: "trip-4", now: now + 20)
+let oldTrip = try store.enqueue(event("wrong-trip", now + 20, 2), for: "trip-3", now: now + 20)
+precondition(beforeStart == nil && oldVersion == nil && oldTrip == nil)
+_ = try store.enqueue(event("position", now + 20, 2), for: "trip-4", now: now + 20)
+let revoked = try store.enqueue(event("revoked", now + 21, 2, revoked: true), for: "trip-4", now: now + 21)!
+precondition(!revoked.active && revoked.permissionRevoked && revoked.observations.map(\.eventId) == ["revoked"])
+let afterRevoke = try store.enqueue(event("late", now + 22, 2), for: "trip-4", now: now + 22)
+precondition(afterRevoke == nil)
+let reopened = TripLocationStore(directory: folder)
+let recovered = try reopened.readSession()
+precondition(recovered?.observations.map(\.eventId) == ["revoked"])
+store.removeOrphanUploads(keeping: [])
+precondition(!FileManager.default.fileExists(atPath: newFile.path))
 
 print("Native trip-location tests passed")

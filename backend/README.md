@@ -163,10 +163,12 @@ available for LAN development.
 - `trip_observations` stores deduplicated events keyed by `(trip_id, event_id)`
   with payload digests (`CONFLICTING_DUPLICATE_EVENT` on mismatch) and
   server-assigned `received_at` timestamps distinct from device `observed_at`.
-  Delayed observations update `inferred_state` with `is_reconstruction: true`
-  and `retroactive_advice_blocked: true` without rewriting prior live advice.
-- Stopping or superseding a trip deletes rows from `trip_observations`, and
-  `purge()` drops records 24 hours after `expires` or `received_at`. Note that
+  Delayed observations do not advance live rider state. Explicit historical
+  reconstruction uses its own output and cannot rewrite prior live advice.
+- Stopping, superseding, completing, expiring, or revoking location permission
+  purges captured positions. A revocation event can remain as a non-location
+  marker until the trip is ended. The retention job also drops observations
+  after 24 hours. Note that
   SQLite WAL deletion is logical until WAL pages are checkpointed/overwritten.
 - `LiveEvidence` retains a bounded in-memory train-snapshot ring buffer (90
   minutes, max 120 deduplicated frames per feed group) for gap inference. On

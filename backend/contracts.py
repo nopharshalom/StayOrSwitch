@@ -135,6 +135,7 @@ class HypothesisReachableStation(Wire):
     min_arrival_at: str | None = None
     max_arrival_at: str | None = None
     timing_known: bool = False
+    reachable_from_all_positions: bool = False
 
 
 class TrainHypothesisSummary(Wire):
@@ -151,6 +152,8 @@ class TrainHypothesisSummary(Wire):
     reachable_stations: list[HypothesisReachableStation]
     earliest_arrival_at: str | None = None
     latest_arrival_at: str | None = None
+    source_updated_at: str | None = None
+    acquired_at: str | None = None
     timing_bounded: bool = False
     feed_disappeared: bool = False
     alighting_skipped: bool = False
@@ -174,7 +177,7 @@ class InferredJourneyState(Wire):
         "UNKNOWN_OR_DIVERGED", "ENDED",
     ]
     rider_phase: str
-    occupancy_confidence: Literal["NONE", "AMBIGUOUS", "CONFIRMED_TRAIN", "OFF_PLAN"]
+    occupancy_confidence: Literal["NONE", "AMBIGUOUS", "CONFIRMED_TRAIN", "RIDER_REPORTED", "OFF_PLAN"]
     boarding_evidence: str
     physical_occupancy_established: bool
     singleton_compatible_train_id: str | None = None

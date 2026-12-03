@@ -54,7 +54,8 @@ export class ApiError extends Error {
 export async function api<T>(credential: string, path: string, method = 'GET', body?: object, signal?: AbortSignal): Promise<T> {
   if (!base || !base.startsWith('https://')) throw new Error('A secure service URL is required.');
   const result = await fetch(base + path, {
-    method, signal, headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
+    method, signal, headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json',
+      'X-StayOrSwitch-Client': 'mobile' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!result.ok) {

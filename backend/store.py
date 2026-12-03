@@ -65,7 +65,7 @@ class Store:
         for key in ("continuous", "revision", "observed_at", "observation_id", "platform", "platforms", "watch_lines",
                     "destination_id", "selected_pattern", "directional_segments", "evidence_expires", "monitor_reason",
                     "last_trace_key", "monitoring_consent", "tracker_checkpoint", "inferred_state", "physical_state",
-                    "permission_revoked", "confirmation_dismissed", "last_received_at"):
+                    "permission_revoked", "confirmation_dismissed", "last_received_at", "created_at"):
             if key in trip:
                 persisted[key] = trip[key]
         self.db.execute("INSERT OR REPLACE INTO trips VALUES (?, ?, ?)",
@@ -106,7 +106,7 @@ class Store:
                     AND json_extract(body,'$.state') NOT IN ('STOPPED','EXPIRED','COMPLETED')
             """, (trip["owner"], trip["preview"])).fetchall()
             self.db.execute("""
-                UPDATE trips SET body=json_set(body,'$.state','STOPPED','$.expires',?)
+                UPDATE trips SET body=json_remove(json_set(body,'$.state','STOPPED','$.expires',?), '$.tracker_checkpoint', '$.inferred_state')
                 WHERE owner=? AND coalesce(json_extract(body,'$.preview'),0)=?
                     AND json_extract(body,'$.state') NOT IN ('STOPPED','EXPIRED','COMPLETED')
             """, (now, trip["owner"], trip["preview"]))
@@ -124,8 +124,10 @@ class Store:
         ).fetchone()
         return row[0] if row else None
 
-    def record_observations(self, trip, entries):
+    def record_observations(self, trip, entries, *, purge_existing=False):
         with self.db:
+            if purge_existing:
+                self.db.execute("DELETE FROM trip_observations WHERE trip_id=?", (trip["id"],))
             for item in entries:
                 self.db.execute(
                     "INSERT INTO trip_observations VALUES (?,?,?,?,?,?,?,?)",
@@ -141,10 +143,11 @@ class Store:
         ).fetchall()
         return [json.loads(row[0]) for row in rows]
 
-    def delete_observations(self, trip_id):
-        # Logical deletion in SQLite; WAL segments/backups may persist until checkpointed.
+    def save_ended(self, trip):
+        # Logical deletion in SQLite; WAL pages can persist until checkpointed.
         with self.db:
-            self.db.execute("DELETE FROM trip_observations WHERE trip_id=?", (trip_id,))
+            self._write(trip)
+            self.db.execute("DELETE FROM trip_observations WHERE trip_id=?", (trip["id"],))
 
     def finish_push(self, trip_id, family, status):
         with self.db:
@@ -155,7 +158,7 @@ class Store:
         with self.db:
             self.db.execute("DELETE FROM shadow_traces WHERE cutoff < ?", (now - 604800,))
             self.db.execute("DELETE FROM push_outbox WHERE expires < ?", (now - 86400,))
-            self.db.execute("DELETE FROM trip_observations WHERE received_at < ?", (now - 86400,))
+            self.db.execute("DELETE FROM trip_observations WHERE received_at < ? OR trip_id IN (SELECT id FROM trips WHERE json_extract(body, '$.expires') <= ?)", (now - 86400, now))
             self.db.execute("DELETE FROM trips WHERE json_extract(body, '$.expires') < ?", (now - 86400,))
 
             self.db.execute("DELETE FROM trip_creations WHERE trip_id NOT IN (SELECT id FROM trips)")

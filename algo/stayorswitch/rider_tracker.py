@@ -17,12 +17,11 @@ from data.october.labels import canonical_event_trip_id
 from .matching import _distance, _epoch, _family_id, _iso
 from .mta import ALERTS_FEED_ID, route_feed_ids, snapshot_status
 
-TRACKER_SCHEMA_VERSION = "rider-tracker-v1"
+TRACKER_SCHEMA_VERSION = "rider-tracker-v2"
 BROAD_AMBIGUITY_LIMIT = 6
 EARLY_FORECAST_TOLERANCE_SECONDS = 300.0
 LATE_FORECAST_TOLERANCE_SECONDS = 300.0
 DELAYED_RECEIPT_THRESHOLD_SECONDS = 90.0
-CLOCK_SKEW_TOLERANCE_SECONDS = 15.0
 STATION_PROXIMITY_METERS = 150.0
 APPROACH_CORRIDOR_METERS = 800.0
 DEPARTURE_LEAVE_MIN_METERS = 400.0
@@ -143,11 +142,12 @@ def _train_run_identity(trip):
     raw_trip_id = trip.get("trip_id") or ""
     sched = trip.get("schedule_relationship") or "SCHEDULED"
     canon = canonical_event_trip_id(trip)
+    start_time = trip.get("start_time")
     if canon and sched not in {"ADDED", "UNSCHEDULED", "DUPLICATED"}:
-        return canon, True
+        return canon + "@" + (start_time or "?") + "@" + (trip.get("nyct_train_id") or "?"), bool(start_time)
     if feed_id and start_date and route_id and raw_trip_id and sched not in {"ADDED", "UNSCHEDULED", "DUPLICATED"}:
-        return f"MTA_RUN:{feed_id}:{start_date}:{route_id}:{raw_trip_id}", True
-    fallback_id = trip.get("id") or trip.get("entity_id") or f"{route_id}:{trip.get('start_time') or 'unknown'}"
+        return f"MTA_RUN:{feed_id}:{start_date}:{route_id}:{raw_trip_id}@{start_time or '?'}", bool(start_time)
+    fallback_id = (trip.get("id"), trip.get("entity_id"), start_date, route_id, raw_trip_id, start_time)
     return f"UNRESOLVED:{feed_id}:{fallback_id}", False
 
 
@@ -186,7 +186,8 @@ def _extract_stop_timeline(trip, corridor, stops):
         return None
     fams = [_family_id(u.get("stop_id"), stops) if u.get("stop_id") in stops else u.get("stop_id")
             for u in updates]
-    b_indices = [i for i, fam in enumerate(fams) if fam == b_fam]
+    b_indices = [i for i, fam in enumerate(fams) if fam == b_fam and (
+        not corridor["direction"] or updates[i].get("stop_id", "").endswith(corridor["direction"]))]
     if not b_indices:
         return None
     ib = b_indices[0]
@@ -248,9 +249,8 @@ def _extract_stop_timeline(trip, corridor, stops):
 
 def _vehicle_for_trip(snapshot, trip):
     run_id = trip.get("id")
-    raw_id = trip.get("trip_id")
     for v in snapshot.get("vehicles", []):
-        if (run_id and v.get("trip_identity") == run_id) or (raw_id and v.get("trip_id") == raw_id):
+        if run_id and v.get("trip_identity") == run_id:
             return v
     return None
 
@@ -271,51 +271,6 @@ def _min_distance_to_corridor(point, families, stops):
             best = d
             best_fam = fam
     return best, best_fam
-
-
-def _compatible_entry_indices(hyp, point, radius, obs_time, stops, is_express_bypass_check=True):
-    """Return plausible stop indices in hyp matching point and time conservatively."""
-    entries = hyp["entries"]
-    compatible = []
-    # Predicted stop times carry forecast uncertainty; a train running ahead of
-    # forecast must not be ruled out solely by forecast error.
-    early_slack = 600.0
-    late_slack = 600.0 + (240.0 if hyp.get("feed_disappeared") else 0.0)
-    boarding_dep = hyp.get("boarding_departure_at")
-
-    for i, entry in enumerate(entries):
-        coords = _stop_coords(entry["stop_id"], stops) or _family_coords(entry["station_family_id"], stops)
-        if coords is None:
-            compatible.append(i)
-            continue
-        dist = _distance(point, coords)
-        if dist <= radius + 250.0:
-            if i > 0 and boarding_dep is not None and obs_time < boarding_dep - 120.0:
-                continue
-            t_exp = _hyp_time_at_entry(entry)
-            if t_exp is None:
-                compatible.append(i)
-            elif (t_exp - early_slack) <= obs_time <= (t_exp + late_slack):
-                compatible.append(i)
-    if is_express_bypass_check:
-        for i in range(len(entries) - 1):
-            c1 = _stop_coords(entries[i]["stop_id"], stops) or _family_coords(entries[i]["station_family_id"], stops)
-            c2 = _stop_coords(entries[i + 1]["stop_id"], stops) or _family_coords(entries[i + 1]["station_family_id"], stops)
-            if c1 is None or c2 is None:
-                continue
-            seg_len = max(_distance(c1, c2), 1.0)
-            d1 = _distance(point, c1)
-            d2 = _distance(point, c2)
-            if d1 + d2 <= seg_len + 2.0 * (radius + 250.0):
-                if boarding_dep is not None and obs_time < boarding_dep - 120.0:
-                    continue
-                t1 = entries[i].get("departure_at") or entries[i].get("arrival_at")
-                t2 = _hyp_time_at_entry(entries[i + 1])
-                if t1 is None or t2 is None or ((t1 - early_slack) <= obs_time <= (t2 + late_slack)):
-                    for idx in (i, i + 1):
-                        if idx not in compatible:
-                            compatible.append(idx)
-    return sorted(compatible)
 
 
 def _checkpoint_hypotheses_from_prev(previous_checkpoint):
@@ -342,6 +297,16 @@ def advance_tracker(
     previous cutoffs are marked delayed and never retroactively authorize advice.
     """
     cutoff = _epoch(cutoff)
+    # Reconstruct explicitly from the supplied archive. Live checkpoints
+    # cannot seed an earlier decision or a different route.
+    if reconstruction:
+        previous_checkpoint = None
+    if previous_checkpoint and (
+        previous_checkpoint.get("schema_version") != TRACKER_SCHEMA_VERSION
+        or previous_checkpoint.get("route_version") != route_context.get("route_version", 1)
+        or previous_checkpoint.get("last_live_cutoff", cutoff) > cutoff
+    ):
+        previous_checkpoint = None
     stops = static_data.get("stops", {})
     corridor = _verified_corridor(intended_segments, static_data)
     ttl = float(route_context.get("rider_evidence_ttl_seconds", DEFAULT_RIDER_TTL_SECONDS))
@@ -352,22 +317,28 @@ def advance_tracker(
     normalized_obs = []
     delayed_count = 0
     mismatched_version = False
+    processed_obs_ids = set(previous_checkpoint.get("processed_event_ids", [])) if previous_checkpoint else set()
+    processed_now = set()
     for idx, raw in enumerate(observations or []):
+        eid = str(raw.get("event_id") or f"idx:{idx}")
+        if eid in processed_obs_ids or eid in processed_now:
+            continue
         if raw.get("route_version") is not None and int(raw["route_version"]) != expected_version:
             mismatched_version = True
             continue
         obs_at = _epoch(raw["observed_at"]) if raw.get("observed_at") is not None else cutoff
         rec_at = _epoch(raw["received_at"]) if raw.get("received_at") is not None else obs_at
-        if obs_at > cutoff + CLOCK_SKEW_TOLERANCE_SECONDS:
+        if obs_at > cutoff or (not reconstruction and rec_at > cutoff):
             continue
-        if not reconstruction and rec_at > cutoff + CLOCK_SKEW_TOLERANCE_SECONDS:
-            continue
+        processed_now.add(eid)
         is_delayed = (rec_at - obs_at > DELAYED_RECEIPT_THRESHOLD_SECONDS) or (
             last_live_cutoff is not None and obs_at <= last_live_cutoff and rec_at > last_live_cutoff
         )
         if is_delayed:
             delayed_count += 1
-        normalized_obs.append(dict(raw, observed_at=min(obs_at, cutoff), received_at=rec_at,
+        if is_delayed and not reconstruction and not raw.get("permission_revoked"):
+            continue
+        normalized_obs.append(dict(raw, observed_at=obs_at, received_at=rec_at,
                                    _order=idx, _delayed=is_delayed))
     normalized_obs.sort(key=lambda o: (o["observed_at"], str(o.get("event_id") or o["_order"])))
 
@@ -381,7 +352,9 @@ def advance_tracker(
     confirmed_line = previous_checkpoint.get("confirmed_line") if previous_checkpoint else None
     confirmed_dir = previous_checkpoint.get("confirmed_direction") if previous_checkpoint else None
     platform_verified = previous_checkpoint.get("platform_verified", False) if previous_checkpoint else False
-    permission_revoked = previous_checkpoint.get("permission_revoked", False) if previous_checkpoint else False
+    permission_revoked = bool(route_context.get("permission_revoked") or any(
+        obs.get("permission_revoked") for obs in normalized_obs
+    ) or (previous_checkpoint or {}).get("permission_revoked"))
     coverage_gap = previous_checkpoint.get("coverage_gap", False) if previous_checkpoint else False
     origin_station_reached_at = previous_checkpoint.get("origin_station_reached_at") if previous_checkpoint else (
         _epoch(route_context["origin_observed_at"]) if route_context.get("origin_observed_at") is not None else None
@@ -390,7 +363,9 @@ def advance_tracker(
     abstentions = set(previous_checkpoint.get("abstention_reasons", [])) if previous_checkpoint else set()
     if mismatched_version:
         abstentions.add("ROUTE_VERSION_MISMATCH_OBSERVATION_IGNORED")
-    if previous_checkpoint and not snapshots:
+    if delayed_count and not reconstruction:
+        abstentions.add("DELAYED_OBSERVATION_RECONSTRUCTION_ONLY")
+    if (previous_checkpoint and not snapshots) or route_context.get("history_lost"):
         abstentions.add("HISTORICAL_SNAPSHOTS_UNAVAILABLE")
 
     b_fam = corridor["boarding_family"]
@@ -398,14 +373,14 @@ def advance_tracker(
     a_fam = corridor["alighting_family"]
     a_coords = _family_coords(a_fam, stops) if a_fam else None
     has_transfer = len(intended_segments) >= 2
-    latest_obs = normalized_obs[-1] if normalized_obs else None
-    latest_obs_at = latest_obs["observed_at"] if latest_obs else (
-        previous_checkpoint.get("last_observed_at") if previous_checkpoint else None
+    latest_rec_at = max(
+        (timestamp for timestamp in ((previous_checkpoint or {}).get("last_received_at"),
+                                     *(o["received_at"] for o in normalized_obs)) if timestamp is not None),
+        default=None,
     )
-    latest_rec_at = max((o["received_at"] for o in normalized_obs), default=(
-        previous_checkpoint.get("last_received_at") if previous_checkpoint else None
-    ))
-    last_accurate_obs_at = previous_checkpoint.get("last_accurate_obs_at") if previous_checkpoint else None
+    last_accurate_obs_at = (previous_checkpoint or {}).get("last_accurate_obs_at")
+    latest_obs_at = (previous_checkpoint or {}).get("last_observed_at")
+    last_confirmation_at = (previous_checkpoint or {}).get("last_confirmation_at")
     distinct_corridor_fixes = list(previous_checkpoint.get("distinct_corridor_fixes", [])) if previous_checkpoint else []
     last_corridor_idx = previous_checkpoint.get("last_corridor_idx") if previous_checkpoint else None
     wrong_direction_seen = previous_checkpoint.get("wrong_direction_seen", False) if previous_checkpoint else False
@@ -416,8 +391,11 @@ def advance_tracker(
     transferring_seen = previous_checkpoint.get("transferring_seen", False) if previous_checkpoint else False
     transit_source_at = None
     transit_fetched_at = None
+    transit_expires_at = None
 
     snap_points = []
+    origin_at = route_context.get("origin_observed_at")
+    floor = last_live_cutoff if last_live_cutoff is not None else _epoch(origin_at) if origin_at is not None else None
     for snap in snapshots or []:
         if snap.get("kind") != "train":
             continue
@@ -425,11 +403,10 @@ def advance_tracker(
             fa = _epoch(snap["fetched_at"])
         except (KeyError, TypeError, ValueError):
             continue
-        if fa <= cutoff:
+        if fa <= cutoff and (floor is None or fa > floor):
             snap_points.append(fa)
     eval_points = sorted({*(o["observed_at"] for o in normalized_obs), *snap_points, cutoff})
 
-    processed_obs_ids = set(previous_checkpoint.get("processed_event_ids", [])) if previous_checkpoint else set()
     obs_cursor = 0
     for step_t in eval_points:
         step_obs = []
@@ -444,28 +421,37 @@ def advance_tracker(
 
         latest_feeds, feed_states = _snapshot_asof(snapshots, step_t, train_max_age)
         relevant_feeds = set(corridor["feed_ids"])
-        if not relevant_feeds and route_context.get("watch_lines"):
-            relevant_feeds = set(route_feed_ids(route_context["watch_lines"]))
+        relevant_feeds.update(route_feed_ids(route_context.get("watch_lines", [])))
         relevant_feeds.add(ALERTS_FEED_ID)
 
+        if step_t == cutoff:
+            abstentions.difference_update({"STALE_TRAIN_FEED", "MISSING_TRAIN_FEED"})
         for fid in sorted(relevant_feeds - {ALERTS_FEED_ID}):
             st = feed_states.get(fid, "MISSING")
             snap = latest_feeds.get(fid)
-            if snap and snap.get("source_updated_at"):
+            if step_t == cutoff and st == "FRESH" and snap and snap.get("source_updated_at"):
                 su = _epoch(snap["source_updated_at"])
-                transit_source_at = max(transit_source_at, su) if transit_source_at is not None else su
-            if snap and snap.get("fetched_at"):
+                transit_source_at = min(transit_source_at, su) if transit_source_at is not None else su
+            if step_t == cutoff and st == "FRESH" and snap and snap.get("fetched_at"):
                 fa = _epoch(snap["fetched_at"])
-                transit_fetched_at = max(transit_fetched_at, fa) if transit_fetched_at is not None else fa
+                transit_fetched_at = min(transit_fetched_at, fa) if transit_fetched_at is not None else fa
+                transit_expires_at = min(transit_source_at, transit_fetched_at) + train_max_age
             if st != "FRESH":
                 unobserved_train = True
-                abstentions.add("STALE_TRAIN_FEED" if st == "STALE" else "MISSING_TRAIN_FEED")
+                if step_t == cutoff:
+                    abstentions.add("STALE_TRAIN_FEED" if st == "STALE" else "MISSING_TRAIN_FEED")
 
         seen_in_step = set()
         for fid, snap in latest_feeds.items():
             if snap.get("kind") != "train" or feed_states.get(fid) != "FRESH":
                 continue
             for trip in snap.get("trips", []):
+                if trip.get("schedule_relationship") in {"CANCELED", "DELETED"}:
+                    run_key, _ = _train_run_identity(trip)
+                    upcoming.pop(run_key, None)
+                    # An already plausible run can disappear or be cancelled
+                    # while occupied. A cancelled update cannot add a new run.
+                    continue
                 timeline = _extract_stop_timeline(trip, corridor, stops)
                 if timeline is None:
                     continue
@@ -476,28 +462,31 @@ def advance_tracker(
                     _epoch(route_context["origin_observed_at"]) if route_context.get("origin_observed_at") is not None else step_t - 600.0
                 )
                 if dep_at is not None and dep_at < earliest_reach - EARLY_FORECAST_TOLERANCE_SECONDS:
-                    continue
+                    # A prediction alone cannot prove the train departed.
+                    missed_departure = True
 
                 run_key, resolved_id = _train_run_identity(trip)
                 route_code = (trip.get("route_id") or "").upper()
                 on_intended = route_code in corridor["intended_lines"]
                 veh = _vehicle_for_trip(snap, trip)
 
-                existing_match = trains.get(run_key) or upcoming.get(run_key)
-                if existing_match is not None:
-                    if existing_match.get("start_time") and trip.get("start_time") and existing_match["start_time"] != trip.get("start_time"):
-                        run_key = f"{run_key}@{trip.get('start_time')}"
-                        resolved_id = False
-                        abstentions.add("AMBIGUOUS_TRAIN_IDENTITY_CHANGE")
-
+                peers = (*trains.values(), *upcoming.values())
+                if any(peer["raw_trip_id"] == trip.get("trip_id") and peer["line"] == route_code
+                       and peer["start_date"] == trip.get("start_date")
+                       and peer["canonical_id"] != run_key for peer in peers):
+                    abstentions.add("AMBIGUOUS_TRAIN_IDENTITY_CHANGE")
                 existing = trains.get(run_key)
-                min_idx = existing["feasible_stop_indices"][0] if existing else 0
-                max_idx = len(timeline["entries"]) - 1
+                min_idx, max_idx = 0, len(timeline["entries"]) - 1
+                vehicle_time = veh.get("timestamp") if veh else None
+                if vehicle_time is None or not step_t - train_max_age <= vehicle_time <= step_t:
+                    veh = None
                 if veh and veh.get("stop_id"):
-                    v_fam = _family_id(veh["stop_id"], stops) if veh["stop_id"] in stops else veh["stop_id"]
-                    v_matches = [i for i, e in enumerate(timeline["entries"]) if e["station_family_id"] == v_fam]
-                    if v_matches:
-                        min_idx = max(min_idx, v_matches[0])
+                    sequences = [i for i, entry in enumerate(timeline["entries"])
+                                 if entry["stop_id"] == veh["stop_id"] and (
+                                     veh.get("current_stop_sequence") is None
+                                     or entry["stop_sequence"] == veh["current_stop_sequence"])]
+                    if len(sequences) == 1:
+                        min_idx = max(0, sequences[0] - (veh.get("current_status") != "STOPPED_AT"))
                 hyp_record = {
                     "canonical_id": run_key,
                     "trip_id": trip.get("id"),
@@ -514,12 +503,16 @@ def advance_tracker(
                     "boarding_departure_at": dep_at,
                     "entries": timeline["entries"],
                     "feasible_stop_indices": [min_idx, max(min_idx, max_idx)],
-                    "last_mta_seen_at": step_t,
+                    "last_mta_seen_at": _epoch(snap["fetched_at"]),
                     "feed_disappeared": False,
                     "alighting_skipped": timeline["alighting_skipped"],
                     "vehicle_stop_id": veh.get("stop_id") if veh else (existing.get("vehicle_stop_id") if existing else None),
                     "vehicle_observed_at": veh.get("timestamp") if veh else (existing.get("vehicle_observed_at") if existing else None),
-                    "eliminated_reason": existing.get("eliminated_reason") if existing else None,
+                    "eliminated_reason": existing.get("eliminated_reason") if existing else (
+                        "CONTRADICTED_BY_RIDER_LINE" if rider_confirmed_boarded and route_code != confirmed_line
+                        else "CONTRADICTED_BY_RIDER_DIRECTION" if rider_confirmed_boarded and confirmed_dir
+                        and timeline["direction"] and timeline["direction"] != confirmed_dir else None
+                    ),
                     "_source_at": _epoch(snap["source_updated_at"]) if snap.get("source_updated_at") else step_t,
                 }
                 if not resolved_id:
@@ -548,6 +541,9 @@ def advance_tracker(
                 hyp["feed_disappeared"] = True
 
         for obs in step_obs:
+            if permission_revoked:
+                abstentions.add("RIDER_PERMISSION_REVOKED")
+                break
             if obs.get("buffer_overflow") or obs.get("coverage_gap"):
                 coverage_gap = True
                 abstentions.add("OBSERVATION_BUFFER_GAP")
@@ -558,7 +554,8 @@ def advance_tracker(
 
             source = obs.get("source") or "IOS_BACKGROUND_LOCATION"
             if obs.get("state") == "WAITING" and obs.get("platform_stop_id"):
-                if obs["platform_stop_id"] == corridor["boarding_stop_id"] or _family_id(obs["platform_stop_id"], stops) == b_fam:
+                if obs["platform_stop_id"] == corridor["boarding_stop_id"] and corridor["direction"]:
+                    latest_obs_at = obs["observed_at"]
                     platform_verified = True
                     origin_station_reached_at = origin_station_reached_at or obs["observed_at"]
                     if boarding_evidence in {"NONE", "STATION_PROXIMITY_ONLY"}:
@@ -569,6 +566,7 @@ def advance_tracker(
                     abstentions.add("RIDER_DECLINED_CONFIRMATION")
                     continue
                 if obs.get("reported_line"):
+                    latest_obs_at = last_confirmation_at = obs["observed_at"]
                     rider_confirmed_boarded = True
                     confirmed_line = obs["reported_line"].upper()
                     confirmed_dir = obs.get("reported_direction") or confirmed_dir
@@ -591,7 +589,7 @@ def advance_tracker(
             if low_accuracy:
                 abstentions.add("LOW_ACCURACY_ABSTAIN")
             else:
-                last_accurate_obs_at = obs["observed_at"]
+                latest_obs_at = last_accurate_obs_at = obs["observed_at"]
 
             if b_coords is not None:
                 dist_b = _distance(pt, b_coords)
@@ -617,7 +615,7 @@ def advance_tracker(
                         dep_t = hyp.get("boarding_departure_at")
                         if (hyp.get("vehicle_stop_id") and veh_obs is not None
                                 and _family_id(hyp["vehicle_stop_id"], stops) != b_fam
-                                and veh_obs <= obs["observed_at"] - 120.0
+                                and obs["observed_at"] - train_max_age <= veh_obs <= obs["observed_at"] - 120.0
                                 and dep_t is not None and dep_t <= obs["observed_at"] - 240.0):
                             hyp["eliminated_reason"] = "RIDER_STILL_AT_STATION_AFTER_TRAIN_LEFT"
                             missed_departure = True
@@ -635,8 +633,6 @@ def advance_tracker(
                         last_corridor_idx = c_idx if last_corridor_idx is None else max(last_corridor_idx, c_idx)
                         if nearest_fam != b_fam and nearest_fam not in distinct_corridor_fixes:
                             distinct_corridor_fixes.append(nearest_fam)
-                        if platform_verified and len(distinct_corridor_fixes) >= 2 and boarding_evidence != "RIDER_BOARDED_CONFIRMATION":
-                            boarding_evidence = "VERIFIED_PLATFORM_AND_MULTI_STOP_PROGRESS"
                 elif corridor_dist <= APPROACH_CORRIDOR_METERS and dist_from_board < DEPARTURE_LEAVE_MIN_METERS:
                     approaching_seen = True
                 elif corridor_dist > max(700.0, radius + 450.0):
@@ -644,7 +640,7 @@ def advance_tracker(
                 if has_transfer and a_coords is not None and len(distinct_corridor_fixes) >= 1:
                     dist_transfer = _distance(pt, a_coords)
                     if dist_transfer <= STATION_PROXIMITY_METERS + acc:
-                        transferring_seen = True
+                        approaching_transfer_seen = True
                     elif dist_transfer <= 350.0 + acc:
                         approaching_transfer_seen = True
 
@@ -658,17 +654,8 @@ def advance_tracker(
                     if diverged_seen:
                         hyp["eliminated_reason"] = "OFF_CORRIDOR_OBSERVATION"
                         continue
-                    compat = _compatible_entry_indices(hyp, pt, radius, obs["observed_at"], stops)
-                    if not compat:
-                        hyp["eliminated_reason"] = "INCOMPATIBLE_WITH_OBSERVED_PROGRESS"
-                    else:
-                        prev_low, prev_high = hyp["feasible_stop_indices"]
-                        new_low = max(prev_low, compat[0])
-                        new_high = min(prev_high, max(compat)) if hyp.get("entries") else prev_high
-                        if new_low > new_high:
-                            new_high = max(compat)
-                        hyp["feasible_stop_indices"] = [new_low, max(new_low, new_high)]
-
+    if permission_revoked:
+        abstentions.add("RIDER_PERMISSION_REVOKED")
     surviving = [h for h in trains.values() if not h.get("eliminated_reason")]
     if wrong_direction_seen:
         abstentions.add("WRONG_DIRECTION")
@@ -678,19 +665,13 @@ def advance_tracker(
         abstentions.add("MISSED_DEPARTURE")
 
     singleton_id = surviving[0]["canonical_id"] if len(surviving) == 1 else None
-    positive_boarding = boarding_evidence in {"RIDER_BOARDED_CONFIRMATION", "VERIFIED_PLATFORM_AND_MULTI_STOP_PROGRESS"}
-    discriminating_progress = (len(distinct_corridor_fixes) >= 2) or (
-        rider_confirmed_boarded and len(distinct_corridor_fixes) >= 1
-    )
-    occupancy_confirmed = bool(
-        singleton_id is not None
-        and surviving[0].get("resolved_identity", True)
-        and positive_boarding
-        and discriminating_progress
-        and not wrong_direction_seen
-        and not diverged_seen
-    )
-    confirmed_train_id = singleton_id if occupancy_confirmed else None
+    rider_fresh = latest_obs_at is not None and (cutoff - latest_obs_at) < ttl
+    # A rider report can establish boarding at the line level, but neither a
+    # report nor street-level fixes identify which physical train they occupy.
+    occupancy_confirmed = bool(rider_confirmed_boarded and last_confirmation_at is not None
+                               and cutoff - last_confirmation_at < ttl
+                               and not (permission_revoked or wrong_direction_seen or diverged_seen))
+    confirmed_train_id = None
 
     if singleton_id is not None and not occupancy_confirmed:
         abstentions.add("SINGLETON_COMPATIBLE_OCCUPANCY_UNCONFIRMED")
@@ -701,7 +682,6 @@ def advance_tracker(
     if len(surviving) > BROAD_AMBIGUITY_LIMIT:
         abstentions.add("BROAD_AMBIGUITY_ABSTAIN")
 
-    rider_fresh = latest_obs_at is not None and (cutoff - latest_obs_at) < ttl
     if latest_obs_at is not None and not rider_fresh:
         abstentions.add("RIDER_EVIDENCE_EXPIRED")
 
@@ -709,6 +689,10 @@ def advance_tracker(
         rider_phase = "UNKNOWN"
         physical_state = "UNKNOWN_OR_DIVERGED"
         occupancy_confidence = "NONE"
+    elif not rider_fresh and latest_obs_at is not None:
+        rider_phase = "BOARDING_UNCERTAIN" if surviving else "UNKNOWN"
+        physical_state = "BOARDING_UNCERTAIN" if surviving else "UNKNOWN_OR_DIVERGED"
+        occupancy_confidence = "AMBIGUOUS" if surviving else "NONE"
     elif wrong_direction_seen or diverged_seen:
         rider_phase = "DIVERGED"
         physical_state = "UNKNOWN_OR_DIVERGED"
@@ -716,15 +700,15 @@ def advance_tracker(
     elif has_transfer and transferring_seen and (occupancy_confirmed or len(distinct_corridor_fixes) >= 1):
         rider_phase = "TRANSFERRING"
         physical_state = "TRANSFERRING"
-        occupancy_confidence = "CONFIRMED_TRAIN" if occupancy_confirmed else "AMBIGUOUS"
-    elif has_transfer and approaching_transfer_seen and (occupancy_confirmed or len(distinct_corridor_fixes) >= 1):
+        occupancy_confidence = "RIDER_REPORTED" if occupancy_confirmed else "AMBIGUOUS"
+    elif has_transfer and approaching_transfer_seen and occupancy_confirmed:
         rider_phase = "APPROACHING_TRANSFER"
         physical_state = "APPROACHING_TRANSFER"
-        occupancy_confidence = "CONFIRMED_TRAIN" if occupancy_confirmed else "AMBIGUOUS"
+        occupancy_confidence = "RIDER_REPORTED" if occupancy_confirmed else "AMBIGUOUS"
     elif occupancy_confirmed:
         rider_phase = "RIDING"
         physical_state = "RIDING_CONFIRMED"
-        occupancy_confidence = "CONFIRMED_TRAIN"
+        occupancy_confidence = "RIDER_REPORTED"
     elif len(distinct_corridor_fixes) >= 1 or rider_confirmed_boarded:
         rider_phase = "POSSIBLY_RIDING"
         physical_state = "POSSIBLY_RIDING"
@@ -745,7 +729,7 @@ def advance_tracker(
         rider_phase = "APPROACHING_STATION"
         physical_state = "APPROACHING_STATION"
         occupancy_confidence = "NONE"
-    elif rider_fresh and route_context.get("origin_observed_at") is not None:
+    elif rider_fresh and latest_obs_at == route_context.get("origin_observed_at"):
         rider_phase = "AT_ORIGIN"
         physical_state = "CONFIRMED_ORIGIN"
         occupancy_confidence = "NONE"
@@ -756,13 +740,17 @@ def advance_tracker(
 
     train_summaries = []
     station_hyp_times = {}
-    for hyp in sorted(surviving, key=lambda item: (item.get("boarding_departure_at") or float("inf"), item["canonical_id"])):
+    for hyp in sorted(surviving if not permission_revoked else [], key=lambda item: (item.get("boarding_departure_at") or float("inf"), item["canonical_id"])):
         low, high = hyp["feasible_stop_indices"]
         entries = hyp["entries"]
         reachable = []
         for idx in range(low, len(entries)):
             entry = entries[idx]
+            if entry["schedule_relationship"] in {"SKIPPED", "NO_DATA"}:
+                continue
             t_exp = _hyp_time_at_entry(entry)
+            if hyp.get("feed_disappeared") or t_exp is not None and t_exp + LATE_FORECAST_TOLERANCE_SECONDS < cutoff:
+                t_exp = None
             min_t = t_exp - EARLY_FORECAST_TOLERANCE_SECONDS if t_exp is not None else None
             max_t = (t_exp + LATE_FORECAST_TOLERANCE_SECONDS + (180.0 if hyp.get("feed_disappeared") else 0.0)
                      if t_exp is not None else None)
@@ -772,6 +760,8 @@ def advance_tracker(
                 "min_arrival_at": _iso(min_t) if min_t is not None else None,
                 "max_arrival_at": _iso(max_t) if max_t is not None else None,
                 "timing_known": t_exp is not None and not hyp.get("feed_disappeared"),
+                "reachable_from_all_positions": idx > high and t_exp is not None
+                and min_t > cutoff,
             })
             fam = entry["station_family_id"]
             rec = station_hyp_times.setdefault(fam, {"stop_id": entry["stop_id"], "mins": [], "maxs": [], "hyps": set(), "known": True})
@@ -781,8 +771,7 @@ def advance_tracker(
                 rec["maxs"].append(max_t)
             else:
                 rec["known"] = False
-        first_t = _hyp_time_at_entry(entries[low]) if entries else None
-        last_t = _hyp_time_at_entry(entries[-1]) if entries else None
+        final_call = reachable[-1] if reachable and reachable[-1]["stop_id"] == entries[-1]["stop_id"] else None
         train_summaries.append({
             "canonical_id": hyp["canonical_id"],
             "trip_id": hyp.get("trip_id"),
@@ -795,9 +784,11 @@ def advance_tracker(
             "feasible_stop_indices": [low, high],
             "ordered_stops": [e["stop_id"] for e in entries],
             "reachable_stations": reachable,
-            "earliest_arrival_at": _iso(last_t - EARLY_FORECAST_TOLERANCE_SECONDS) if last_t is not None else None,
-            "latest_arrival_at": _iso(last_t + LATE_FORECAST_TOLERANCE_SECONDS) if last_t is not None else None,
-            "timing_bounded": first_t is not None and last_t is not None and not hyp.get("feed_disappeared"),
+            "earliest_arrival_at": final_call["min_arrival_at"] if final_call else None,
+            "latest_arrival_at": final_call["max_arrival_at"] if final_call else None,
+            "source_updated_at": _iso(hyp["_source_at"]),
+            "acquired_at": _iso(hyp["last_mta_seen_at"]),
+            "timing_bounded": bool(final_call and final_call["timing_known"]),
             "feed_disappeared": hyp.get("feed_disappeared", False),
             "alighting_skipped": hyp.get("alighting_skipped", False),
         })
@@ -817,7 +808,10 @@ def advance_tracker(
             "supporting_hypothesis_ids": sorted(rec["hyps"]),
         }
         by_some.append(item)
-        if total_trains > 0 and len(rec["hyps"]) == total_trains and not still_waiting and not off_plan:
+        if (total_trains > 0 and len(rec["hyps"]) == total_trains
+                and not (still_waiting or unobserved_train or missed_departure or off_plan)
+                and all(any(st["station_family_id"] == fam and st["reachable_from_all_positions"]
+                            for st in train["reachable_stations"]) for train in train_summaries)):
             by_all.append(item)
 
     evidence_quality = (
@@ -833,7 +827,7 @@ def advance_tracker(
         "occupancy_confidence": occupancy_confidence,
         "boarding_evidence": boarding_evidence,
         "physical_occupancy_established": occupancy_confirmed,
-        "singleton_compatible_train_id": singleton_id,
+        "singleton_compatible_train_id": None if permission_revoked else singleton_id,
         "confirmed_train_id": confirmed_train_id,
         "plausible_trains": train_summaries,
         "still_waiting_plausible": still_waiting,
@@ -851,11 +845,11 @@ def advance_tracker(
         "transit_fetched_at": _iso(transit_fetched_at) if transit_fetched_at is not None else None,
         "decision_cutoff": _iso(cutoff),
         "reconstruction_cutoff": _iso(cutoff) if reconstruction else None,
-        "is_reconstruction": bool(reconstruction or delayed_count > 0),
+        "is_reconstruction": reconstruction,
         "delayed_observation_count": delayed_count,
         "retroactive_advice_blocked": bool(reconstruction or delayed_count > 0),
         "rider_evidence_expires_at": _iso(latest_obs_at + ttl) if latest_obs_at is not None else None,
-        "transit_evidence_expires_at": _iso(transit_fetched_at + train_max_age) if transit_fetched_at is not None else None,
+        "transit_evidence_expires_at": _iso(transit_expires_at) if transit_expires_at is not None and not ({"STALE_TRAIN_FEED", "MISSING_TRAIN_FEED"} & abstentions) else None,
         "destination_id": route_context.get("destination_id") or "",
         "intended_route_id": route_context.get("intended_route_id") or "",
         "route_version": expected_version,
@@ -866,6 +860,9 @@ def advance_tracker(
     }
 
     checkpoint = {
+        "schema_version": TRACKER_SCHEMA_VERSION,
+        "route_version": expected_version,
+        "last_confirmation_at": last_confirmation_at,
         "trains": trains,
         "upcoming": upcoming,
         "still_waiting_plausible": still_waiting,
@@ -892,7 +889,7 @@ def advance_tracker(
         "approaching_seen": approaching_seen,
         "approaching_transfer_seen": approaching_transfer_seen,
         "transferring_seen": transferring_seen,
-        "processed_event_ids": sorted(processed_obs_ids),
+        "processed_event_ids": sorted(processed_obs_ids | processed_now),
         "last_live_cutoff": cutoff if not reconstruction else last_live_cutoff,
     }
     return inferred_state, checkpoint

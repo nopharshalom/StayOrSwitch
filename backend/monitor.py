@@ -19,6 +19,9 @@ _ON_TRAIN_PHASES = {
 def pause_reason(trip, now):
     if trip.get("permission_revoked"):
         return "RIDER_PERMISSION_REVOKED"
+    inferred = trip.get("inferred_state")
+    if inferred and inferred.get("rider_evidence_expires_at") and now >= _epoch(inferred["rider_evidence_expires_at"]):
+        return "RIDER_EVIDENCE_EXPIRED"
     if trip["state"] in _ON_TRAIN_PHASES:
         return "ON_TRAIN_COMPARISON_PENDING_4B"
     if trip["state"] not in {"AT_ORIGIN", "WAITING"}:
@@ -81,6 +84,8 @@ def evaluate_shadow(trip, now, evidence, refresh, observations=()):
                 "observation_revision": trip.get("revision", 0),
                 "origin_observed_at": trip.get("observed_at"),
                 "watch_lines": watch_lines,
+                "permission_revoked": trip.get("permission_revoked", False),
+                "history_lost": trip.get("history_lost", False),
             },
             previous_checkpoint=trip.get("tracker_checkpoint"),
             reconstruction=False,
@@ -92,6 +97,8 @@ def evaluate_shadow(trip, now, evidence, refresh, observations=()):
             trip["state"] = inferred["rider_phase"]
 
     reason = pause_reason(trip, now())
+    if trip.get("inferred_state") and trip["inferred_state"]["rider_phase"] not in {"AT_ORIGIN", "WAITING"}:
+        reason = reason or "RIDER_PHASE_UNSUPPORTED"
     if reason is None:
         refresh(trip)
         reason = pause_reason(trip, now())

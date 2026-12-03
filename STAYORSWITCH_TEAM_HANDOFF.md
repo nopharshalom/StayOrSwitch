@@ -148,16 +148,14 @@ baseline.
 - **Git checkpoint:** Complete Milestone 3A implementation was preserved on
   local branch `milestone-3a` (`85401c4`), leaving `main` untouched at
   `226e422`. Milestone 4A work is on branch `milestone-4a`.
-- **Tailscale Serve status:** The old LAN pilot (`PID 59279`) was stopped and
-  replaced by `backend.local_pilot --behind-tailscale --port 8444` listening on
+- **Tailscale Serve status:** The current pilot is `backend.local_pilot --behind-tailscale --port 8444` listening on
   `http://127.0.0.1:8444` (`/health` 200, `/v2/session` 401 unauthenticated /
   200 authenticated). Private Tailscale Serve (`https://rahuls-macbook-pro.tailaea7ff.ts.net`,
   tailnet-only) is enabled and proxying `http://127.0.0.1:8444`. On the
   physical iPhone with Wi-Fi disabled and cellular data enabled, Safari verified
   `GET /health` returning `{"status":"ok"}`. Authenticated app connectivity,
-  trip restoration, **Stop monitoring**, signed device Release installation,
-  and offline Times Square demo regression over cellular remain pending
-  physical-device verification.
+  trip restoration, **Stop monitoring**, and the offline Times Square demo
+  regression still need cellular and physical-device closeout.
 - **Conservative rider-state tracker (`algo/stayorswitch/rider_tracker.py`):**
   Maintains plausible tracked trains, shared-track alternatives, `still_waiting`,
   `missed_departure`, and `off_plan_or_unknown` hypotheses. Distinguishes
@@ -188,3 +186,20 @@ baseline.
   cellular Tailscale acceptance, and live NYC subway rides remain physical
   verification steps (and do not validate real-world train-ID accuracy yet). Live
   rider advice and remote push remain disabled.
+
+
+## Independent Milestone 4A audit
+
+See the [audit findings and acceptance matrix](stayorswitch_handoff/milestone-4a-audit.md).
+The tracker no longer treats forecast-only or street-level evidence as exact
+occupancy. Late observations are retained for a separate reconstruction.
+Revocation and ending a trip purge buffered observations, and native upload and
+stop reconciliation are scoped to the associated trip. Live advice and APNs
+remain off. The backend and mobile runbooks describe the remaining physical
+checks. Field validation still needs actual NYC subway rides.
+
+The signed audit Release started on the physical iPhone and reached the private
+backend using the saved pilot credential. The unauthenticated session endpoint
+returned 401 from the Mac. The on-device bearer check succeeded without a
+provider request. The handset's cellular-only network mode during that request
+was not independently confirmed.

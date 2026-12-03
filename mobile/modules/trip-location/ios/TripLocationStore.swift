@@ -44,6 +44,7 @@ struct TripObservationSession: Codable, Equatable {
   let routeVersion: Int
   let apiBaseUrl: String
   let expiresAt: Double
+  let startedAt: Double?
   var active: Bool
   var permissionRevoked: Bool
   var coverageGapPending: Bool
@@ -62,10 +63,11 @@ struct TripLocationSnapshot: Codable, Equatable {
 
 final class TripCredentialKeychain {
   private let service: String
-  private let account = "active-pilot-upload-credential"
+  private let account: String
 
-  init(service: String = "com.stayorswitch.app.trip-location") {
+  init(tripId: String, service: String = "com.stayorswitch.app.trip-location") {
     self.service = service
+    self.account = tripId
   }
 
   func save(token: String) throws {
@@ -114,14 +116,12 @@ final class TripLocationStore {
   let maxQueuedEvents: Int
   private let sessionFile: URL
   private let stopsFile: URL
-  private let uploadTempFile: URL
 
   init(directory: URL, maxQueuedEvents: Int = 400) {
     self.directory = directory
     self.maxQueuedEvents = maxQueuedEvents
     self.sessionFile = directory.appendingPathComponent("trip-observations.json")
     self.stopsFile = directory.appendingPathComponent("pending-stops.json")
-    self.uploadTempFile = directory.appendingPathComponent("trip-upload-batch.json")
   }
 
   func readSession() throws -> TripObservationSession? {
@@ -134,16 +134,15 @@ final class TripLocationStore {
 
   func clearSession() {
     try? FileManager.default.removeItem(at: sessionFile)
-    deleteUploadTempFile()
   }
 
-  func startSession(tripId: String, routeVersion: Int, apiBaseUrl: String, expiresAt: Double) throws -> TripObservationSession {
-    deleteUploadTempFile()
+  func startSession(tripId: String, routeVersion: Int, apiBaseUrl: String, expiresAt: Double, startedAt: Double? = nil) throws -> TripObservationSession {
     let session = TripObservationSession(
       tripId: tripId,
       routeVersion: routeVersion,
       apiBaseUrl: apiBaseUrl,
       expiresAt: expiresAt,
+      startedAt: startedAt,
       active: true,
       permissionRevoked: false,
       coverageGapPending: false,
@@ -154,7 +153,9 @@ final class TripLocationStore {
   }
 
   func enqueue(_ observation: PendingObservation, for tripId: String, now: Double) throws -> TripObservationSession? {
-    guard var session = try readSession(), session.tripId == tripId, session.active, now < session.expiresAt else {
+    guard var session = try readSession(), session.tripId == tripId, session.active, now < session.expiresAt,
+          observation.routeVersion == session.routeVersion,
+          observation.observedAt >= (session.startedAt ?? 0) else {
       return nil
     }
     var item = observation
@@ -203,6 +204,7 @@ final class TripLocationStore {
       }
     }
     if item.permissionRevoked {
+      session.observations = [item]
       session.permissionRevoked = true
       session.active = false
     }
@@ -219,8 +221,8 @@ final class TripLocationStore {
     guard var session = try readSession(), session.tripId == tripId else {
       return nil
     }
-    let removeIds = Set(accepted).union(duplicates).union(permanentlyRejected)
-    session.observations.removeAll { removeIds.contains($0.eventId) }
+    let removeIds = Set((accepted + duplicates + permanentlyRejected).map { $0.lowercased() })
+    session.observations.removeAll { removeIds.contains($0.eventId.lowercased()) }
     try writeSession(session)
     return session
   }
@@ -262,16 +264,33 @@ final class TripLocationStore {
     return session
   }
 
-  func writeUploadTempBatch(_ observations: [PendingObservation]) throws -> URL {
+  func writeUploadTempBatch(_ observations: [PendingObservation], uploadId: UUID) throws -> URL {
+    let uploadTempFile = uploadFile(uploadId)
     let payload = ["observations": observations]
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let data = try JSONEncoder().encode(payload)
-    try data.write(to: uploadTempFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    try writeProtected(data, to: uploadTempFile)
     return uploadTempFile
   }
 
-  func deleteUploadTempFile() {
-    try? FileManager.default.removeItem(at: uploadTempFile)
+  private func uploadFile(_ id: UUID) -> URL {
+    directory.appendingPathComponent("observation-upload-\(id.uuidString).json")
+  }
+
+  func deleteUploadTempFile(_ id: UUID) {
+    try? FileManager.default.removeItem(at: uploadFile(id))
+  }
+
+  func removeOrphanUploads(keeping ids: Set<UUID>) {
+    let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+    for file in files {
+      let name = file.deletingPathExtension().lastPathComponent
+      let prefix = "observation-upload-"
+      if name.hasPrefix(prefix), let id = UUID(uuidString: String(name.dropFirst(prefix.count))), !ids.contains(id) {
+        deleteUploadTempFile(id)
+      }
+    }
+    try? FileManager.default.removeItem(at: directory.appendingPathComponent("trip-upload-batch.json"))
   }
 
   private func readJSON<T: Decodable>(_ type: T.Type, from url: URL) throws -> T? {
@@ -285,6 +304,14 @@ final class TripLocationStore {
   private func writeJSON<T: Encodable>(_ value: T, to url: URL) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let data = try JSONEncoder().encode(value)
+    try writeProtected(data, to: url)
+  }
+
+  private func writeProtected(_ data: Data, to url: URL) throws {
     try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    var item = url
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try item.setResourceValues(values)
   }
 }

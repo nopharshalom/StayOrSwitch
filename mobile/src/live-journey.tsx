@@ -138,7 +138,11 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
   const [reload, setReload] = useState(0);
   const [recent, setRecent] = useState<string[]>([]);
   const [saved, setSaved] = useState<Preference | null>(null);
-  const [monitoringConsent, setMonitoringConsent] = useState(false);
+  const [consentedRoute, setConsentedRoute] = useState<string | null>(null);
+  const consentKey = candidates?.candidate_set_id && selected
+    ? candidates.candidate_set_id + ':' + selected.id : null;
+  const monitoringConsent = consentKey !== null && consentedRoute === consentKey;
+  const [pilotConnection, setPilotConnection] = useState<'ready' | 'offline' | null>(null);
   const [nativeStatus, setNativeStatus] = useState<TripLocationStatus | null>(null);
   const guard = useRef(false);
   const locationGeneration = useRef(0);
@@ -188,9 +192,13 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
         void reconcileNativeTripState(result).then(status => { if (status) setNativeStatus(status); }).catch(() => {});
       }).catch(error => {
         if (request !== controller) return;
-        if (error instanceof ApiError && (error.status === 404 || error.status === 410)) {
+        if (error instanceof ApiError && ([401, 404, 410].includes(error.status))) {
           setActiveTripId(null);
           setMonitoring(null);
+          if (error.status === 401) {
+            onCredential('');
+            void SecureStore.deleteItemAsync('pilot-credential').catch(() => {});
+          }
           void stopNativeTripLocation(id, true).catch(() => {});
           void SecureStore.deleteItemAsync(activeTripKey).catch(() => {});
         } else setMonitorUnavailable(true);
@@ -209,7 +217,39 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
       request = undefined;
       pending?.abort();
     };
-  }, [credential, activeTripId]);
+  }, [credential, activeTripId, onCredential]);
+
+  useEffect(() => {
+    if (!credential) return;
+    let pending: AbortController | undefined;
+    function verifyAccess() {
+      if (AppState.currentState !== 'active' || pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      api(credential, '/v2/session', 'GET', undefined, controller.signal).then(() => {
+        if (!controller.signal.aborted) setPilotConnection('ready');
+      }).catch(error => {
+        if (pending !== controller) return;
+        if (error instanceof ApiError && error.status === 401) {
+          if (activeTripId) void stopNativeTripLocation(activeTripId, true).catch(() => {});
+          void SecureStore.deleteItemAsync('pilot-credential').catch(() => {});
+          onCredential('');
+        } else setPilotConnection('offline');
+      }).finally(() => {
+        clearTimeout(timeout);
+        if (pending === controller) pending = undefined;
+      });
+    }
+    verifyAccess();
+    const subscription = AppState.addEventListener('change', verifyAccess);
+    return () => {
+      subscription.remove();
+      const controller = pending;
+      pending = undefined;
+      controller?.abort();
+    };
+  }, [credential, onCredential, activeTripId]);
 
   async function stopMonitoring() {
     if (!activeTripId || guard.current) return;
@@ -407,7 +447,17 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
               token: credential,
               expiresAtIso: trip.expires_at,
             }).catch(() => null);
-            if (locStatus) setNativeStatus(locStatus);
+            if (locStatus?.collecting) setNativeStatus(locStatus);
+            else {
+              await api<Trip>(credential, `/v2/trips/${trip.trip_id}`, 'DELETE').catch(() => {});
+              await SecureStore.deleteItemAsync(activeTripKey).catch(() => {});
+              setActiveTripId(null);
+              setTripId(null);
+              setMonitoring(null);
+              receipt.current = null;
+              setMessage('Location monitoring could not start. You can open Maps without monitoring.');
+              return;
+            }
           }
         }
       }
@@ -465,6 +515,9 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
         <Button label="Connect" disabled={busy || !pilotToken.trim()} onPress={() => void connect()} />
       </>
       : <>
+      {pilotConnection && <Text accessibilityLiveRegion="polite" style={styles.status}>
+        {pilotConnection === 'ready' ? 'Pilot connected' : 'Pilot connection unavailable'}
+      </Text>}
       <PlaceSearch credential={credential} label="Where are you going?" disabled={busy}
         onEdit={() => { refreshReference.current = null; setDestination(null); setMessage(''); }} onSelect={destinationPicked} />
       {destination && <>
@@ -516,7 +569,7 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
           Uses When In Use location while Google Maps is open to infer subway progress for this trip only. Stops automatically when you stop or the trip ends.
         </Text>
         <Button secondary label={monitoringConsent ? 'Monitoring consent granted (tap to decline)' : 'Allow monitoring for this trip'}
-          disabled={busy || loading} onPress={() => setMonitoringConsent(value => !value)} />
+          disabled={busy || loading} onPress={() => setConsentedRoute(monitoringConsent ? null : consentKey)} />
       </View>}
       {origin && destination && (selected || candidates) && (
         (!manual && selected && !tripId && !monitoringConsent)
@@ -525,6 +578,9 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
           : <Button label={mapsFailed ? 'Retry Google Maps' : selected ? 'Continue in Google Maps' : 'Open directions only'}
               disabled={busy || loading} onPress={() => void continueInMaps(false, false)} />
       )}
+      {monitoringConsent && !manual && selected && !tripId && !mapsFailed &&
+        <Button secondary label="Open Maps without monitoring" disabled={busy || loading}
+          onPress={() => void continueInMaps(false, true)} />}
       {mapsFailed && <Button secondary label="Open directions in browser" disabled={busy}
         onPress={() => void continueInMaps(true)} />}
       {origin && destination && !candidates && !loading && <Button secondary label="Retry routes"
