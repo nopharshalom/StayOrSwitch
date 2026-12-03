@@ -5,10 +5,20 @@
     "scheme": "stayorswitch",
     "version": "1.0.0",
     "icon": "./assets/branding/app-icon.png",
-    "platforms": ["ios"],
+    "platforms": ["ios", "android"],
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": { "bundleIdentifier": "com.stayorswitch.app", "supportsTablet": false },
+    "android": {
+      "package": "com.stayorswitch.app",
+      "adaptiveIcon": { "foregroundImage": "./assets/branding/splash-icon.png", "backgroundColor": "#FF6E3A" },
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store",

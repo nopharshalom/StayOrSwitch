@@ -64,6 +64,63 @@ When changing the bundle ID or APNs environment, regenerate the ignored iOS proj
 
 Set `EXPO_PUBLIC_STAYORSWITCH_API_URL` to an approved HTTPS service URL before building to expose **Live pilot**. Enter a provisioned pilot credential in the application. The credential stays in Keychain. For APNs, regenerate and build with `STAYORSWITCH_APNS_ENVIRONMENT=development` for sandbox testing or `production` for a matching distribution profile. Use an Apple Developer Program team and a push-enabled identifier matching the server's APNs topic. Test denied permissions and Focus, foreground and background delivery, cold launch, expired action, duplicate response, offline stop, and Maps installed and uninstalled.
 
+## Run the offline demo on Android
+
+Android shares the JavaScript app with iOS. The `demo-decisions` module has a
+Kotlin host under `modules/demo-decisions/android` that stores the trip, posts
+the demo alert and records Stay or Switch, like the Swift host. It needs no
+config plugin. The manifest, receivers and notification layout merge from the
+module during prebuild.
+
+Install Node.js LTS, Android Studio (with the Android SDK, platform tools and
+an emulator image), and set `ANDROID_HOME`. Use the JDK bundled with Android
+Studio as `JAVA_HOME`. Then, from this directory:
+
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npx expo run:android --variant release
+```
+
+On Windows, native C++ dependencies can fail with `ninja: error: mkdir(...)`
+or `Filename longer than 260 characters`. Generated codegen paths exceed the
+Windows path limit even from a short folder. Enable Windows long paths
+(`LongPathsEnabled=1` under
+`HKLM\SYSTEM\CurrentControlSet\Control\FileSystem`, which needs admin rights),
+install SDK CMake 4.1.2 or later (its ninja supports long paths) with
+`sdkmanager "cmake/4.1.2"`, and add
+`cmake.dir=<sdk>/cmake/4.1.2` to `android/local.properties`. A short checkout
+path such as `C:\sos` also helps. A `subst` drive letter does not work, because
+Node resolves it back to the original drive and React Native codegen then
+rejects the mixed paths.
+
+Without Android Studio, `npx eas-cli@latest build --platform android --profile demo`
+builds an installable APK in the cloud (requires an Expo account).
+
+On the phone, search for **Times Square**, choose **Continue in Google Maps**,
+and allow notifications. About 30 seconds later the alert appears as a heads-up
+banner over Google Maps. Drag it down or tap the arrow to expand the
+recommendation card.
+
+- **Stay on N** records the choice in the background and dismisses the alert.
+  Google Maps stays in front.
+- **Switch to 7** records the choice and opens Google Maps directions from
+  Queensboro Plaza to the same Times Square destination.
+- A normal tap opens the in-app recommendation.
+
+The alert disappears when the two-minute window ends. Late button presses are
+rejected.
+
+Android 14 and later deny exact alarms to new installs by default. Without
+**Settings → Apps → StayOrSwitch → Alarms & reminders**, Android may deliver the
+demo alert late. The home screen offers a shortcut to that setting. Android
+links use `https://www.google.com/maps/dir/?api=1…` with the Maps package
+because `comgooglemaps://` is iOS only. Live pilot push registration remains
+iOS (APNs) only, and Android live alerts would need Firebase Cloud Messaging.
+Set `STAYORSWITCH_ANDROID_PACKAGE` to override the application ID.
+
 ## Verify the native demo logic
 
 From `mobile`, run the Swift checks on a Mac with Xcode selected.

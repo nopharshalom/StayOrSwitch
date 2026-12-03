@@ -4,11 +4,11 @@ import { Image, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
 import * as SecureStore from 'expo-secure-store';
 import { LiveJourney } from '../live-journey';
 import { liveConfigured } from '../api';
-import { actOnDemoTrip, openDirections, startDemoTrip } from '../demo-trip';
+import { actOnDemoTrip, demoAlarmsExact, openDemoAlarmSettings, openDirections, startDemoTrip } from '../demo-trip';
 import { tripStatus } from '../demo-journey';
 import { internalTools } from '../internal';
 import { useDemoTrip } from '../use-demo-trip';
-import { Button, Page, styles } from '../ui';
+import { Bullet, Button, Page, styles } from '../ui';
 
 const destinationLabel = 'Times Square–42 St';
 
@@ -33,6 +33,7 @@ function DemoHome({ showLive }: { showLive?: () => void }) {
   const destinationInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [mapsUnavailable, setMapsUnavailable] = useState(false);
   const [message, setMessage] = useState('');
+  const [lateAlarm, setLateAlarm] = useState(false);
   const { trip, now, loaded, failed, refresh } = useDemoTrip();
   const status = trip && tripStatus(trip, now);
   const active = status === 'WAITING' || status === 'READY';
@@ -61,6 +62,7 @@ function DemoHome({ showLive }: { showLive?: () => void }) {
         }
       });
       if (!started.scheduled) setMessage('Notifications are off. Return here after 30 seconds to review the update.');
+      else setLateAlarm(!await demoAlarmsExact().catch(() => true));
     } catch (error) {
       setMessage(error instanceof Error && error.message === 'Google Maps could not open.'
         ? error.message : 'The demo could not start. Try again.');
@@ -87,16 +89,16 @@ function DemoHome({ showLive }: { showLive?: () => void }) {
       <Image accessible={false} source={require('../../assets/branding/app-icon.png')} style={{ width: 40, height: 40, borderRadius: 12 }} />
       <Text style={styles.brand}>StayOrSwitch</Text>
     </View>
+    <Text accessibilityLiveRegion="polite" style={styles.status}>
+      {'●  '}{!loaded ? 'Checking demo status' : failed ? 'Demo unavailable' :
+        status === 'READY' ? 'Demo update ready' : active ? 'Demo in progress' : 'Demo ready'}
+    </Text>
     <Text accessibilityRole="header" style={[styles.title, styles.homeTitle]}>
       Stay in <Text style={styles.accent}>Google Maps.</Text>{'\n'}We’ll tell you when to switch.
     </Text>
-    <Text style={styles.body}>Get an alert when a different subway route could save you time.</Text>
+    <Text style={styles.body}>One clear alert. Only when another route gets you there meaningfully faster.</Text>
     <View style={styles.card}>
-      <Text accessibilityLiveRegion="polite" style={styles.status}>
-        {!loaded ? 'Checking demo status' : failed ? 'Demo unavailable' :
-          status === 'READY' ? 'Demo update ready' : active ? 'Demo in progress' : 'Demo ready'}
-      </Text>
-      <Text style={styles.body}>Simulated transit conditions</Text>
+      <Text style={styles.label}>SIMULATED TRANSIT CONDITIONS</Text>
       {active && trip && <>
         <Text style={styles.strong}>Astoria Blvd to Times Square–42 St</Text>
         {!trip.scheduled && <Text style={styles.body}>Open StayOrSwitch to review updates.</Text>}
@@ -125,16 +127,16 @@ function DemoHome({ showLive }: { showLive?: () => void }) {
         <Text style={styles.body}>Manhattan</Text>
       </Pressable> : <Text style={styles.body}>Times Square is available in this demo.</Text>)}
       {selected && <View style={styles.card}>
-        <Text style={styles.body}>From Astoria Blvd</Text>
+        <Text style={styles.label}>YOUR ROUTE · FROM ASTORIA BLVD</Text>
         <View style={styles.brandRow}>
-          <Text accessibilityLabel="N train" style={[styles.lineBadge, styles.nLine]}>N</Text>
+          <Bullet line="N" size={34} />
           <View style={styles.legText}>
             <Text style={styles.strong}>Toward Manhattan</Text>
             <Text style={styles.body}>Direct · About 27 min</Text>
           </View>
         </View>
       </View>}
-      <Button label="Continue in Google Maps" disabled={busy || !selected || !loaded || failed}
+      <Button label="Continue in Google Maps  ↗" disabled={busy || !selected || !loaded || failed}
         onPress={() => void start('app')} />
       {mapsUnavailable && <>
         <Button secondary label="Open Google Maps in browser" disabled={busy} onPress={() => void start('browser')} />
@@ -142,6 +144,13 @@ function DemoHome({ showLive }: { showLive?: () => void }) {
       </>}
     </>}
     {!!message && <Text accessibilityRole="alert" style={styles.body}>{message}</Text>}
+    {lateAlarm && active && <>
+      <Text style={styles.body}>Android may deliver this alert late. Allow Alarms & reminders for StayOrSwitch, then start the demo again.</Text>
+      <Button secondary label="Allow Alarms & reminders" onPress={() => void openDemoAlarmSettings().catch(() => {})} />
+    </>}
+    <Text style={[styles.body, { fontSize: 12, lineHeight: 16, textAlign: 'center' }]}>
+      Quiet in the background. You stay in control.
+    </Text>
     {internalTools && <Button secondary label="Developer tools" onPress={() => router.push('/demo')} />}
     {showLive && <Button secondary label="Return to live search" onPress={showLive} />}
   </Page>;

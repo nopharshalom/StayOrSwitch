@@ -11,6 +11,10 @@ module.exports = ({ config }) => {
       ...config.ios,
       bundleIdentifier: process.env.STAYORSWITCH_IOS_BUNDLE_ID || config.ios.bundleIdentifier,
     },
+    android: {
+      ...config.android,
+      package: process.env.STAYORSWITCH_ANDROID_PACKAGE || config.android.package,
+    },
     plugins: [
       ...config.plugins,
       './plugins/with-demo-notifications',

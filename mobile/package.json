@@ -3,12 +3,15 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/sofia-sans-condensed": "^0.4.2",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "expo": "~58.1.0",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.22",
+    "expo-font": "~58.0.12",
     "expo-linking": "~58.0.17",
     "expo-location": "~58.0.24",
     "expo-notifications": "~58.1.10",
@@ -31,9 +34,11 @@
   "scripts": {
     "start": "expo start --dev-client",
     "ios": "expo run:ios",
+    "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "bundle:ios": "expo export --platform ios",
+    "bundle:android": "expo export --platform android",
     "contracts": "openapi-typescript ../algo/contracts/openapi-v2.json -o src/contract.generated.ts",
     "test": "tsx --test src/*.test.ts"
   },

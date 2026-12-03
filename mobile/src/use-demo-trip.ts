@@ -33,7 +33,7 @@ export function useDemoTrip() {
     if (!trip || (trip.action && trip.action !== 'SWITCH')) return;
     const next = [trip.readyAt, trip.expiresAt].find((time) => time > now);
     if (next === undefined) return;
-    // Only refresh visible UI. iOS owns the scheduled notification.
+    // Only refresh visible UI. The native host owns the scheduled notification.
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()) + 10);
     return () => clearTimeout(timer);
   }, [trip, now]);

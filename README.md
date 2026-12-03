@@ -59,7 +59,7 @@ Recurring NYC commuters with familiar routes and real alternatives. The starting
 
 ## iOS application and service
 
-The [native app](mobile/README.md) includes an offline Product Studio demo. The
+The [native app](mobile/README.md) runs on iOS and Android and includes an offline Product Studio demo. The
 [Python service](backend/README.md) connects the boarding-safe model to
 pre-boarding trip sessions and starts in shadow mode. The November reports
 above remain the historical evaluation for the frozen policy.

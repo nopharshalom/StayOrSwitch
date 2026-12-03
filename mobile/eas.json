@@ -1,7 +1,7 @@
 {
   "build": {
     "development": { "developmentClient": true, "distribution": "internal", "ios": { "simulator": true } },
-    "demo": { "distribution": "internal", "ios": { "simulator": true } },
-    "device": { "distribution": "internal" }
+    "demo": { "distribution": "internal", "ios": { "simulator": true }, "android": { "buildType": "apk" } },
+    "device": { "distribution": "internal", "android": { "buildType": "apk" } }
   }
 }
