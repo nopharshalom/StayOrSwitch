@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { requireNativeModule } from 'expo';
 import { Linking } from 'react-native';
 
-import { demoRecommendation, destination, mapsDirections, origin, type DemoTrip } from './demo-journey';
+import { demoActionWindowMs, demoDelaySeconds, demoRecommendation, destination, mapsDirections, origin, type DemoTrip } from './demo-journey';
 
 export const demoCategory = 'DEMO_TRIP_DECISION';
 const demoStay = 'DEMO_STAY';
@@ -80,12 +80,12 @@ export function startDemoTrip(handoff?: (trip: DemoTrip) => Promise<unknown>) {
     const allowed = current.granted ||
       current.ios?.status === IosAuthorizationStatus.PROVISIONAL ||
       current.ios?.status === IosAuthorizationStatus.EPHEMERAL;
-    const readyAt = Date.now() + 30_000;
+    const readyAt = Date.now() + demoDelaySeconds * 1_000;
     const trip: DemoTrip = {
       id: `demo-${readyAt}-${Math.random().toString(36).slice(2)}`,
       recommendationId: `demo-recommendation-${readyAt}`,
       revision: 1,
-      origin, destination, recommendation: demoRecommendation, readyAt, expiresAt: readyAt + 120_000, scheduled: false, action: null,
+      origin, destination, recommendation: demoRecommendation, readyAt, expiresAt: readyAt + demoActionWindowMs, scheduled: false, action: null,
     };
     await decisions.replace(JSON.stringify(trip));
     try {

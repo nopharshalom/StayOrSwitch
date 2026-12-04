@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { LiveJourney } from '../live-journey';
 import { liveConfigured } from '../api';
 import { actOnDemoTrip, openDirections, startDemoTrip } from '../demo-trip';
-import { tripStatus } from '../demo-journey';
+import { demoDelaySeconds, tripStatus } from '../demo-journey';
 import { internalTools } from '../internal';
 import { useDemoTrip } from '../use-demo-trip';
 import { Button, Page, styles } from '../ui';
@@ -60,7 +60,7 @@ function DemoHome({ showLive }: { showLive?: () => void }) {
           throw new Error('Google Maps could not open.');
         }
       });
-      if (!started.scheduled) setMessage('Notifications are off. Return here after 30 seconds to review the update.');
+      if (!started.scheduled) setMessage(`Notifications are off. Return here after ${demoDelaySeconds} seconds to review the update.`);
     } catch (error) {
       setMessage(error instanceof Error && error.message === 'Google Maps could not open.'
         ? error.message : 'The demo could not start. Try again.');

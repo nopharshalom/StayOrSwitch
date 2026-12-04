@@ -15,7 +15,7 @@ env -u EXPO_PUBLIC_STAYORSWITCH_API_URL -u STAYORSWITCH_APNS_ENVIRONMENT EXPO_NO
 
 Search for **Times Square** on Home, select the result, and review the N route
 from Astoria Blvd. **Continue in Google Maps** confirms the route and schedules
-an iOS notification for about 30 seconds later when alerts are allowed. On a
+an iOS notification for about 10 seconds later when alerts are allowed. On a
 simulator without Google Maps, choose **Run demo here** after the launch error
 to exercise native alerts and decisions. For the fixture runner, build with
 `EXPO_PUBLIC_STAYORSWITCH_INTERNAL=1` and open **Developer tools**. It contains
@@ -30,7 +30,7 @@ If Expo reports that the build succeeded and installed the app before failing to
 3. Choose the physical iPhone in Xcode’s destination selector. If prompted, enable **Settings → Privacy & Security → Developer Mode** on the phone, restart it, and confirm after restart. In Xcode, choose **Product → Scheme → Edit Scheme → Run → Info**, set **Build Configuration** to **Release**, and press **Run**. Ensure the API URL is unset before starting Xcode for this demo build.
 4. With Google Maps installed and connectivity enabled, search for Times Square
    in StayOrSwitch and tap **Continue in Google Maps**. Allow notifications and
-   leave Google Maps open for about 30 seconds. Touch and hold the banner to
+   leave Google Maps open for about 10 seconds. Touch and hold the banner to
    expand it. **Stay on N** saves the choice and dismisses the alert. Check that
    the same Maps screen is still visible. Start a second demo, expand the alert,
    and choose **Switch to 7**. Verify the new transit directions show Queensboro
@@ -41,7 +41,7 @@ If Expo reports that the build succeeded and installed the app before failing to
    stop Metro, turn on Airplane Mode, and turn off Wi-Fi. The demo can search,
    schedule, expand, and record a decision offline. Fresh Maps directions may
    need internet.
-6. To verify cancellation, tap **Stop demo** before the 30 seconds elapse.
+6. To verify cancellation, tap **Stop demo** before the 10 seconds elapse.
    Leave another banner unanswered for two minutes, then try the notification
    actions. It should not open fresh Maps directions. Reopen the app after
    choosing Stay or Switch to check that another response cannot act on the

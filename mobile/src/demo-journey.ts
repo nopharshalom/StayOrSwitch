@@ -1,3 +1,6 @@
+export const demoDelaySeconds = 10;
+export const demoActionWindowMs = 120_000;
+
 export const destination = 'Times Square–42 St, Manhattan, NY';
 export const origin = 'Astoria Blvd subway station, Queens, NY';
 export const transfer = 'Queensboro Plaza subway station, Queens, NY';
