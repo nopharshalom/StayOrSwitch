@@ -63,3 +63,43 @@ The [native app](mobile/README.md) runs on iOS and Android and includes an offli
 [Python service](backend/README.md) connects the boarding-safe model to
 pre-boarding trip sessions and starts in shadow mode. The November reports
 above remain the historical evaluation for the frozen policy.
+
+## Android build
+
+The same app runs on Android. A Kotlin host in
+`mobile/modules/demo-decisions/android` stores the demo trip, schedules the
+alert, posts the blue Stay/Switch notification and opens Google Maps.
+
+1. Install Node.js LTS and Android Studio with the Android SDK, platform tools
+   and an emulator image. Use Android Studio's bundled JDK as `JAVA_HOME` and
+   set `ANDROID_HOME` to the SDK.
+2. From `mobile`, install and check the app:
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm run lint
+   npm test
+   ```
+
+3. Build and install a release build on a running emulator or a USB-connected
+   phone:
+
+   ```sh
+   npx expo run:android --variant release
+   ```
+
+   To build only the APK, run `npx expo prebuild --platform android`, then
+   `./gradlew assembleRelease` in `mobile/android`. The APK is written to
+   `android/app/build/outputs/apk/release/app-release.apk`. Add
+   `-PreactNativeArchitectures=arm64-v8a` (phones) or `x86_64` (emulator) for a
+   much faster build. Install it with `adb -s <device> install -r <apk>`.
+
+Without Android Studio, `npx eas-cli@latest build --platform android --profile demo`
+builds an installable APK in the cloud (requires an Expo account).
+
+On Windows, the native build can exceed the 260-character path limit. Enable
+long paths, use SDK CMake 4.1.2 or later, and build from a short folder such
+as `C:\sos`. See [the Android section of the app README](mobile/README.md#run-the-offline-demo-on-android)
+for the exact steps, the demo walkthrough and the exact-alarm setting Android
+14+ needs for an on-time alert.
