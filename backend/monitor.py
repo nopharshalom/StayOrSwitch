@@ -9,6 +9,9 @@ import json
 from stayorswitch.matching import _epoch, _iso
 from stayorswitch.mta import snapshot_status
 from stayorswitch.rider_tracker import advance_tracker
+from stayorswitch.remaining_evidence import project_remaining
+
+_REMAINING_PHASES = {"BOARDING_UNCERTAIN", "POSSIBLY_RIDING", "RIDING", "APPROACHING_TRANSFER"}
 
 _ON_TRAIN_PHASES = {
     "NEAR_STATION", "APPROACHING_STATION", "BOARDING_UNCERTAIN",
@@ -23,7 +26,7 @@ def pause_reason(trip, now):
     if inferred and inferred.get("rider_evidence_expires_at") and now >= _epoch(inferred["rider_evidence_expires_at"]):
         return "RIDER_EVIDENCE_EXPIRED"
     if trip["state"] in _ON_TRAIN_PHASES:
-        return "ON_TRAIN_COMPARISON_PENDING_4B"
+        return "ON_TRAIN_SHADOW_RESEARCH" if trip.get("monitoring_consent") else "RIDER_PHASE_UNSUPPORTED"
     if trip["state"] not in {"AT_ORIGIN", "WAITING"}:
         return "RIDER_PHASE_UNSUPPORTED"
     if now >= trip["state_expires"]:
@@ -68,8 +71,8 @@ def evaluate_shadow(trip, now, evidence, refresh, observations=()):
     static_data = evidence.static_data() if hasattr(evidence, "static_data") else getattr(evidence, "static", {}) or {}
     segments = (trip.get("directional_segments") or {}).get(trip["reference_id"], [])
 
+    cutoff_now = now()
     if (observations or trip.get("tracker_checkpoint")) and trip["state"] not in {"WALKING", "ON_TRAIN", "STOPPED", "COMPLETED", "EXPIRED"}:
-        cutoff_now = now()
         inferred, checkpoint = advance_tracker(
             static_data=static_data,
             snapshots=history,
@@ -96,7 +99,11 @@ def evaluate_shadow(trip, now, evidence, refresh, observations=()):
         if inferred["rider_phase"] not in {"AT_ORIGIN", "WAITING"} or observations:
             trip["state"] = inferred["rider_phase"]
 
-    reason = pause_reason(trip, now())
+    if (trip.get("monitoring_consent") and not trip.get("permission_revoked") and not trip.get("preview")
+            and (trip.get("inferred_state") or {}).get("rider_phase") in _REMAINING_PHASES):
+        trip["remaining_work"] = project_remaining(
+            trip, trip["inferred_state"], history, static_data, getattr(evidence, "estimator", None))
+    reason = pause_reason(trip, cutoff_now)
     if trip.get("inferred_state") and trip["inferred_state"]["rider_phase"] not in {"AT_ORIGIN", "WAITING"}:
         reason = reason or "RIDER_PHASE_UNSUPPORTED"
     if reason is None:
@@ -108,10 +115,10 @@ def evaluate_shadow(trip, now, evidence, refresh, observations=()):
                       else "STAY_TIMING_UNAVAILABLE")
             feeds = trip.get("monitor_feeds", value["feed_status"])
         else:
-            feeds = _feed_summary(snapshots, _iso(now()))
+            feeds = _feed_summary([s for s in snapshots if _epoch(s["fetched_at"]) <= cutoff_now], _iso(cutoff_now))
     else:
         trip["evaluation"] = None
-        feeds = _feed_summary(snapshots, _iso(now()))
+        feeds = _feed_summary([s for s in snapshots if _epoch(s["fetched_at"]) <= cutoff_now], _iso(cutoff_now))
     return reason or "EVIDENCE_UNAVAILABLE", feeds
 
 

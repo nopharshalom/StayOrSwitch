@@ -154,6 +154,8 @@ class TrainHypothesisSummary(Wire):
     latest_arrival_at: str | None = None
     source_updated_at: str | None = None
     acquired_at: str | None = None
+    upper_position_established: bool = False
+    vehicle_observed_at: str | None = None
     timing_bounded: bool = False
     feed_disappeared: bool = False
     alighting_skipped: bool = False
@@ -201,6 +203,8 @@ class InferredJourneyState(Wire):
     is_reconstruction: bool = False
     delayed_observation_count: int = 0
     retroactive_advice_blocked: bool = False
+    boarding_observed_at: str | None = None
+    boarding_evidence_expires_at: str | None = None
     rider_evidence_expires_at: str | None = None
     transit_evidence_expires_at: str | None = None
     destination_id: str

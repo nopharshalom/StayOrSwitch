@@ -131,4 +131,5 @@ def evaluate_app(request, static_data, snapshots, estimator, *, unavailable=()):
     advice = dict(advice, estimated_savings_seconds=stay - chosen
                   if advice["action"] == "SWITCH" and stay is not None and chosen is not None else None)
     return {"cutoff": _iso(cutoff), "forecasts": forecasts, "comparison": comparison,
-            "advice": advice, "matching": matching, "profile_seal": estimator.seal}
+            "advice": advice, "matching": matching, "profile_seal": estimator.seal,
+            "matched_templates": templates}

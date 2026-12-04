@@ -408,6 +408,7 @@ def load_static_gtfs(data):
                                    "agency_id": row.get("agency_id"),
                                    "route_type": row.get("route_type")}
                   for row in rows("routes.txt")}
+        transfers = list(rows("transfers.txt")) if "transfers.txt" in archive.namelist() else []
         trip_routes = {row["trip_id"]: row["route_id"] for row in rows("trips.txt")}
         route_stops = {route_id: set() for route_id in routes}
         trip_stops = {}
@@ -424,7 +425,7 @@ def load_static_gtfs(data):
     patterns = {route_id: set() for route_id in routes}
     for trip, entries in trip_stops.items():
         patterns.setdefault(trip_routes[trip], set()).add(tuple(stop for _, stop in sorted(entries)))
-    return {"stops": stops, "routes": routes,
+    return {"stops": stops, "routes": routes, "transfers": transfers,
             "route_patterns": {key: sorted(value) for key, value in patterns.items()},
             "route_stops": {key: sorted(value) for key, value in route_stops.items()},
             "sha256": hashlib.sha256(data).hexdigest(), "source_url": STATIC_GTFS_URL,

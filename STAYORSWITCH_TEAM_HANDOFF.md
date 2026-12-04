@@ -203,3 +203,14 @@ backend using the saved pilot credential. The unauthenticated session endpoint
 returned 401 from the Mac. The on-device bearer check succeeded without a
 provider request. The handset's cellular-only network mode during that request
 was not independently confirmed.
+
+## Milestone 4B on-train shadow work
+
+The [approved plan](stayorswitch_handoff/milestone-4b-implementation-plan.md) and
+[research handoff](stayorswitch_handoff/milestone-4b-research.md) cover evidence,
+accepted test oracles, reproduction and NYC field procedure. The internal worker
+retains conditional results for a fixed occupied-run hypothesis. The Court
+Square–Borough Hall corridor requires measured platform walks and egress,
+verified destination binding and stronger occupancy/progress evidence before
+an actionable conclusion is possible. Keep the existing 4A handset closeout
+and prospective thresholds as separate gates.

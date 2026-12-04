@@ -180,6 +180,13 @@ class ObservationAndTrackerTests(TestCase):
             with closing(sqlite3.connect(self.database)) as db:
                 traces = db.execute("SELECT body FROM shadow_traces WHERE trip_id=?", (tid,)).fetchall()
                 self.assertTrue(traces)
+                import json
+                research = [json.loads(row)["remaining_journey"] for (row,) in traces
+                            if "remaining_journey" in json.loads(row)]
+                self.assertTrue(research)
+                self.assertTrue(all(not policy["eligible"] for row in research for policy in row["policies"].values()))
+                self.assertTrue(any("PHYSICAL_OCCUPANCY_UNESTABLISHED" in row["assessment"]["reasons"]
+                                    for row in research))
                 for (row,) in traces:
                     self.assertNotIn("40.75", row)
                     self.assertNotIn("-73.94", row)
@@ -249,6 +256,43 @@ class ObservationAndTrackerTests(TestCase):
             res = client.get(f"/v2/trips/{tid}", headers=headers).json()
             self.assertEqual(1, res["observation_revision"])
 
+
+    def test_remaining_shadow_commit_expires_and_never_reserves_push(self):
+        import json
+        from unittest.mock import Mock
+        from backend.monitor import evaluate_shadow
+
+        headers = {"Authorization": "Bearer pilot-a"}
+        push = Mock()
+        with TestClient(create_app(evidence=self.cache, database=self.database,
+                                   clock=lambda: self.now, token="pilot-a", rider_advice=True,
+                                   push=push)) as client:
+            tid = self.start(client, headers, consent=True).json()["trip_id"]
+            client.app.state.monitor_tick()
+            result_cutoff = self.now
+            policy = dict(path="via-4", deadline=result_cutoff + 5, eligible=False)
+            result = dict(cutoff=result_cutoff, schema_version="remaining-journey-v1",
+                          evidence_class="synthetic", policies={"relative_timing": policy})
+
+            def work(trip, clock, evidence, refresh, observations=()):
+                reason, feeds = evaluate_shadow(trip, clock, evidence, refresh, observations)
+                trip["remaining_work"] = result, "source-2"
+                self.now = policy["deadline"]
+                return reason, feeds
+
+            with patch("backend.api.evaluate_shadow", side_effect=work):
+                client.app.state.monitor_tick()
+
+            with closing(sqlite3.connect(self.database)) as db:
+                trace = json.loads(db.execute("SELECT body FROM shadow_traces WHERE trip_id=? ORDER BY id DESC",
+                                               (tid,)).fetchone()[0])["remaining_journey"]
+                self.assertEqual(policy["deadline"], trace["commit_cutoff"])
+                self.assertEqual(result_cutoff, trace["cutoff"])
+                self.assertFalse(trace["policies"]["relative_timing"]["eligible"])
+                self.assertEqual("DEADLINE_EXPIRED_DURING_STABILITY", trace["policies"]["relative_timing"]["reason"])
+                self.assertEqual([], db.execute("SELECT * FROM push_outbox").fetchall())
+                self.assertEqual([], db.execute("SELECT * FROM google_usage").fetchall())
+            push.assert_not_called()
 
     def test_auth_revocation_expiry_and_stream_limit(self):
         headers = {"Authorization": "Bearer pilot-a"}

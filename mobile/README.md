@@ -206,3 +206,10 @@ health check are sufficient to begin app testing. Use the signed pilot build.
 Outside NYC, use the demo and transport checks or a separate fixture backend
 and test build for location mechanics. Classify a walk with a fixture route as
 a device test. Manual previews never stand in for observed subway travel.
+
+### Milestone 4B device and research checks
+
+4B uses the existing signed 4A app and trip consent workflow. Follow the
+physical 4A checklist before taking the device onto the research corridor.
+Use the [4B field protocol](../stayorswitch_handoff/milestone-4b-research.md) for
+independent boarding, transfer walking and final egress observations.

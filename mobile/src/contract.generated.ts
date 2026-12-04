@@ -439,6 +439,10 @@ export interface components {
             abstention_reasons: string[];
             /** Boarding Evidence */
             boarding_evidence: string;
+            /** Boarding Evidence Expires At */
+            boarding_evidence_expires_at?: string | null;
+            /** Boarding Observed At */
+            boarding_observed_at?: string | null;
             /**
              * Broad Ambiguity
              * @default false
@@ -747,6 +751,13 @@ export interface components {
             timing_bounded: boolean;
             /** Trip Id */
             trip_id?: string | null;
+            /**
+             * Upper Position Established
+             * @default false
+             */
+            upper_position_established: boolean;
+            /** Vehicle Observed At */
+            vehicle_observed_at?: string | null;
         };
         /** TripState */
         TripState: {

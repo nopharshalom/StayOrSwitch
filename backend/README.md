@@ -176,3 +176,12 @@ available for LAN development.
   SQLite while missing pre-restart historical feed frames are flagged explicitly
   (`HISTORICAL_SNAPSHOTS_UNAVAILABLE`) rather than filled from newer feeds.
 - Raw GPS coordinates are excluded from `shadow_traces` and application logs.
+
+### Milestone 4B remaining-journey shadow monitoring
+
+The consented worker writes a versioned `remaining_journey` object to private
+`shadow_traces`. Its normalized replay inputs, commit-time policy and
+limitations are documented in the [4B research runbook](../stayorswitch_handoff/milestone-4b-research.md).
+The legacy evaluation and outbox use the pre-boarding API. Routine ticks
+share MTA feeds and consume zero Google requests. Existing rolling controls
+remain 200 Autocomplete, 50 Places Details and 30 Routes.

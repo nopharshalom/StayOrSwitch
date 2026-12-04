@@ -925,6 +925,28 @@
             "title": "Boarding Evidence",
             "type": "string"
           },
+          "boarding_evidence_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boarding Evidence Expires At"
+          },
+          "boarding_observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boarding Observed At"
+          },
           "broad_ambiguity": {
             "default": false,
             "title": "Broad Ambiguity",
@@ -1845,6 +1867,22 @@
               }
             ],
             "title": "Trip Id"
+          },
+          "upper_position_established": {
+            "default": false,
+            "title": "Upper Position Established",
+            "type": "boolean"
+          },
+          "vehicle_observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Observed At"
           }
         },
         "required": [

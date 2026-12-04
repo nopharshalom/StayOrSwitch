@@ -31,6 +31,7 @@ from stayorswitch.network import NetworkError
 from .contracts import Candidates, ObservationAck, ObservationRejected, Place, PlacesMatches, TripState
 from .places import Places
 from .monitor import evaluate_shadow, pause_reason, trace_for
+from stayorswitch.remaining_journey import finalize_shadow
 from .decisions import present
 from .feeds import LiveEvidence
 from .store import Store
@@ -199,15 +200,15 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                 if departures:
                     trip["state_expires"] = min(trip["state_expires"], min(departures))
         if trip.get("continuous"):
-            matches = result["forecasts"]["mta"]["routes"]
-            trip["directional_segments"] = {
-                forecast["id"]: [
+            matched = {
+                template["id"]: [
                     {"feed_id": leg["feed_id"], "line": leg["route_id"],
                      "from_stop_id": leg["from_stop_id"], "to_stop_id": leg["to_stop_id"]}
-                    for leg in forecast.get("selected_legs", [])
+                    for leg in template["legs"]
                 ]
-                for forecast in matches if forecast.get("selected_legs")
-            } or trip.get("directional_segments", {})
+                for template in result["matched_templates"]
+            }
+            trip["directional_segments"] = matched or trip.get("directional_segments", {})
         for forecast in result["forecasts"]["mta"]["routes"]:
             first = next(iter(forecast.get("selected_legs", [])), None)
             if first:
@@ -295,7 +296,22 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
             snapshot["evaluation"] = None if expired else snapshot.get("evaluation")
             reason = expired or reason
             key, trace = trace_for(snapshot, reason, feeds, cutoff)
-            trace = trace if key != current.get("last_trace_key") else None
+            remaining = snapshot.get("remaining_work")
+            if remaining and current.get("monitoring_consent") and not current.get("permission_revoked"):
+                result, source = remaining
+                prior = current.get("remaining_tracking", {})
+                if prior.get("route_version") != current["version"]:
+                    prior = {}
+                trace["remaining_journey"], tracking = finalize_shadow(result, cutoff, source, prior)
+                trace["remaining_journey"]["policy_replay"] = {"source": source, "prior": prior}
+                current["remaining_tracking"] = dict(tracking, route_version=current["version"])
+            elif current.get("remaining_tracking"):
+                current["remaining_tracking"] = {
+                    key: value for key, value in current["remaining_tracking"].items()
+                    if key in {"last_dispatch", "route_version", "dispatched_paths"}
+                }
+            if "remaining_journey" not in trace and key == current.get("last_trace_key"):
+                trace = None
             current.update(monitor_reason=reason, evaluation=snapshot.get("evaluation"),
                            last_trace_key=key, pending=False)
             store.save_shadow(current, cutoff, trace)
@@ -441,7 +457,7 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                       "EVALUATING" if reason in {"AWAITING_EVALUATION", "EVALUATED"} else
                       "PAUSED" if reason in {
                           "RIDER_EVIDENCE_EXPIRED", "RIDER_PHASE_UNSUPPORTED",
-                          "ON_TRAIN_COMPARISON_PENDING_4B", "RIDER_PERMISSION_REVOKED",
+                          "ON_TRAIN_SHADOW_RESEARCH", "RIDER_PERMISSION_REVOKED",
                       } else "DEGRADED")
         inferred = trip.get("inferred_state")
         if (lifecycle != "ACTIVE" or trip.get("permission_revoked") or not inferred

@@ -1,0 +1,200 @@
+{
+  "version": "court-square-borough-hall-v1",
+  "static": {
+    "url": "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip",
+    "sha256": "acb122715bd90aeacf61f4559722ccf0b7de9c63317200a6dd7480246488f1e6",
+    "acquired_at": "2026-12-03T16:08:07.054461Z"
+  },
+  "occupied": {
+    "line": "7",
+    "boarding_stop": "719S",
+    "direction": "S",
+    "feed_id": "numbered"
+  },
+  "destination": {
+    "field_point": "Street-level main entrance of Brooklyn Borough Hall on Joralemon Street",
+    "verified_destination_ids": [],
+    "status": "DESTINATION_BINDING_UNVERIFIED",
+    "verified_at": null
+  },
+  "ordered_service_patterns": {
+    "7": [
+      [
+        "719S",
+        "720S",
+        "721S",
+        "723S",
+        "724S",
+        "725S"
+      ]
+    ],
+    "2": [
+      [
+        "127S",
+        "128S",
+        "129S",
+        "130S",
+        "131S",
+        "132S",
+        "133S",
+        "134S",
+        "135S",
+        "136S",
+        "137S",
+        "228S",
+        "229S",
+        "230S",
+        "231S",
+        "232S"
+      ],
+      [
+        "127S",
+        "128S",
+        "132S",
+        "137S",
+        "228S",
+        "229S",
+        "230S",
+        "231S",
+        "232S"
+      ]
+    ],
+    "3": [
+      [
+        "127S",
+        "128S",
+        "132S",
+        "137S",
+        "228S",
+        "229S",
+        "230S",
+        "231S",
+        "232S"
+      ]
+    ],
+    "4": [
+      [
+        "631S",
+        "632S",
+        "633S",
+        "634S",
+        "635S",
+        "636S",
+        "637S",
+        "638S",
+        "639S",
+        "640S",
+        "418S",
+        "419S",
+        "420S",
+        "423S"
+      ],
+      [
+        "631S",
+        "635S",
+        "640S",
+        "418S",
+        "419S",
+        "420S",
+        "423S"
+      ]
+    ],
+    "5": [
+      [
+        "631S",
+        "635S",
+        "640S",
+        "418S",
+        "419S",
+        "420S",
+        "423S"
+      ]
+    ]
+  },
+  "paths": [
+    {
+      "id": "via-2",
+      "role": "stay",
+      "exit_stop": "725S",
+      "board_stop": "127S",
+      "final_stop": "232S",
+      "line": "2",
+      "direction": "S",
+      "published_transfer": {
+        "from_stop_id": "725",
+        "to_stop_id": "127",
+        "transfer_type": "2",
+        "min_transfer_time": "180"
+      },
+      "transfer_walk": null,
+      "egress": null,
+      "alighting_seconds": null,
+      "accessibility": "UNVERIFIED",
+      "verified_at": null,
+      "status": "FIELD_MEASUREMENTS_REQUIRED"
+    },
+    {
+      "id": "via-3",
+      "role": "stay",
+      "exit_stop": "725S",
+      "board_stop": "127S",
+      "final_stop": "232S",
+      "line": "3",
+      "direction": "S",
+      "published_transfer": {
+        "from_stop_id": "725",
+        "to_stop_id": "127",
+        "transfer_type": "2",
+        "min_transfer_time": "180"
+      },
+      "transfer_walk": null,
+      "egress": null,
+      "alighting_seconds": null,
+      "accessibility": "UNVERIFIED",
+      "verified_at": null,
+      "status": "FIELD_MEASUREMENTS_REQUIRED"
+    },
+    {
+      "id": "via-4",
+      "role": "switch",
+      "exit_stop": "723S",
+      "board_stop": "631S",
+      "final_stop": "423S",
+      "line": "4",
+      "direction": "S",
+      "published_transfer": {
+        "from_stop_id": "723",
+        "to_stop_id": "631",
+        "transfer_type": "2",
+        "min_transfer_time": "180"
+      },
+      "transfer_walk": null,
+      "egress": null,
+      "alighting_seconds": null,
+      "accessibility": "UNVERIFIED",
+      "verified_at": null,
+      "status": "FIELD_MEASUREMENTS_REQUIRED"
+    },
+    {
+      "id": "via-5",
+      "role": "switch",
+      "exit_stop": "723S",
+      "board_stop": "631S",
+      "final_stop": "423S",
+      "line": "5",
+      "direction": "S",
+      "published_transfer": {
+        "from_stop_id": "723",
+        "to_stop_id": "631",
+        "transfer_type": "2",
+        "min_transfer_time": "180"
+      },
+      "transfer_walk": null,
+      "egress": null,
+      "alighting_seconds": null,
+      "accessibility": "UNVERIFIED",
+      "verified_at": null,
+      "status": "FIELD_MEASUREMENTS_REQUIRED"
+    }
+  ]
+}

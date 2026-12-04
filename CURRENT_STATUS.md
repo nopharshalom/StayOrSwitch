@@ -24,6 +24,12 @@ in Safari. The audited app also authenticated successfully over private HTTPS. C
 cellular app access with Wi-Fi off and completing native field checks
 remain separate acceptance items.
 
-Milestone 4B is pending physical closeout and still requires independently
-validated occupied-train and interchange evidence. The rider-state interface
-is available for conservative shadow integration.
+Physical 4A closeout and independently validated occupied-train and
+interchange evidence remain field prerequisites for actionable advice.
+
+## Milestone 4B
+
+The `milestone-4b` branch implements a separate remaining-journey evaluator and
+continuous private shadow traces. The first corridor is Court Square to
+Borough Hall. Directional walks, egress, destination binding, progress bounds
+and NYC field results are pending. See the [research runbook](stayorswitch_handoff/milestone-4b-research.md).
