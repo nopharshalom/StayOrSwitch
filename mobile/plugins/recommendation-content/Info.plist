@@ -17,7 +17,7 @@
     <key>NSExtensionMainStoryboard</key><string>MainInterface</string>
     <key>NSExtensionAttributes</key>
     <dict>
-      <key>UNNotificationExtensionCategory</key><string>DEMO_TRIP_DECISION</string>
+      <key>UNNotificationExtensionCategory</key><array><string>DEMO_TRIP_DECISION</string><string>SOS_CONTROLLED_DECISION_V1</string></array>
       <key>UNNotificationExtensionInitialContentSizeRatio</key><real>0.75</real>
       <key>UNNotificationExtensionDefaultContentHidden</key><true/>
     </dict>

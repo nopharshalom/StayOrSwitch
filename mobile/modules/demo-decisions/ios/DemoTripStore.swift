@@ -36,18 +36,22 @@ struct DemoTrip: Codable {
   }
 
   func switchDirections(browser: Bool) -> URL? {
+    transitDirections(origin: recommendation.transferOrigin, destination: destination, browser: browser)
+  }
+}
+
+func transitDirections(origin: String, destination: String, browser: Bool) -> URL? {
     var url = URLComponents()
     url.scheme = browser ? "https" : "comgooglemaps"
     url.host = browser ? "www.google.com" : ""
     if browser { url.path = "/maps/dir/" }
     url.queryItems = [
-      URLQueryItem(name: browser ? "origin" : "saddr", value: recommendation.transferOrigin),
+      URLQueryItem(name: browser ? "origin" : "saddr", value: origin),
       URLQueryItem(name: browser ? "destination" : "daddr", value: destination),
       URLQueryItem(name: browser ? "travelmode" : "directionsmode", value: "transit")
     ]
     if browser { url.queryItems?.insert(URLQueryItem(name: "api", value: "1"), at: 0) }
     return url.url
-  }
 }
 
 struct DemoTripStore {

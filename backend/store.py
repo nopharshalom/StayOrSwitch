@@ -6,7 +6,7 @@ from threading import RLock
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, recover_legacy_push=True):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.lock = RLock()
@@ -47,7 +47,8 @@ class Store:
         self.db.execute("CREATE INDEX IF NOT EXISTS shadow_traces_trip ON shadow_traces(trip_id, id)")
         self.db.execute("CREATE INDEX IF NOT EXISTS google_usage_period ON google_usage(operation, attempted_at)")
         self.db.execute("CREATE INDEX IF NOT EXISTS trip_observations_order ON trip_observations(trip_id, observed_at, event_id)")
-        self.db.execute("UPDATE push_outbox SET status='ABANDONED' WHERE status='PENDING'")
+        if recover_legacy_push:
+            self.db.execute("UPDATE push_outbox SET status='ABANDONED' WHERE status='PENDING'")
         self.db.commit()
 
     def get(self, identifier, owner):
@@ -98,7 +99,7 @@ class Store:
             (owner, key),
         ).fetchone()
 
-    def create_trip(self, trip, key, fingerprint, now):
+    def create_trip(self, trip, key, fingerprint, now, *, retire_controlled=None):
         with self.db:
             superseded = self.db.execute("""
                 SELECT id FROM trips
@@ -112,6 +113,8 @@ class Store:
             """, (now, trip["owner"], trip["preview"]))
             for (old_id,) in superseded:
                 self.db.execute("DELETE FROM trip_observations WHERE trip_id=?", (old_id,))
+            if retire_controlled is not None:
+                retire_controlled(self.db, trip["owner"])
             self._write(trip)
             if key:
                 self.db.execute("INSERT INTO trip_creations VALUES (?,?,?,?)",

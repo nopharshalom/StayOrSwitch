@@ -260,13 +260,14 @@ class ObservationAndTrackerTests(TestCase):
     def test_remaining_shadow_commit_expires_and_never_reserves_push(self):
         import json
         from unittest.mock import Mock
+        from cryptography.fernet import Fernet
         from backend.monitor import evaluate_shadow
 
         headers = {"Authorization": "Bearer pilot-a"}
         push = Mock()
         with TestClient(create_app(evidence=self.cache, database=self.database,
                                    clock=lambda: self.now, token="pilot-a", rider_advice=True,
-                                   push=push)) as client:
+                                   push=push, controlled_cipher=Fernet(Fernet.generate_key()))) as client:
             tid = self.start(client, headers, consent=True).json()["trip_id"]
             client.app.state.monitor_tick()
             result_cutoff = self.now
@@ -291,6 +292,7 @@ class ObservationAndTrackerTests(TestCase):
                 self.assertFalse(trace["policies"]["relative_timing"]["eligible"])
                 self.assertEqual("DEADLINE_EXPIRED_DURING_STABILITY", trace["policies"]["relative_timing"]["reason"])
                 self.assertEqual([], db.execute("SELECT * FROM push_outbox").fetchall())
+                self.assertEqual([], db.execute("SELECT * FROM controlled_outbox").fetchall())
                 self.assertEqual([], db.execute("SELECT * FROM google_usage").fetchall())
             push.assert_not_called()
 

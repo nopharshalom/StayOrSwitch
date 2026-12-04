@@ -33,3 +33,10 @@ The `milestone-4b` branch implements a separate remaining-journey evaluator and
 continuous private shadow traces. The first corridor is Court Square to
 Borough Hall. Directional walks, egress, destination binding, progress bounds
 and NYC field results are pending. See the [research runbook](stayorswitch_handoff/milestone-4b-research.md).
+
+## Milestone 3C
+
+The local `milestone-3c` branch implements the controlled synthetic notification
+path. See the [approved plan](stayorswitch_handoff/milestone-3c-implementation-plan.md)
+and [operator runbook](stayorswitch_handoff/milestone-3c-runbook.md). Physical APNs
+delivery and both physical-device action paths remain acceptance requirements.

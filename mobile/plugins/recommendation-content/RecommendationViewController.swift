@@ -37,6 +37,10 @@ final class RecommendationViewController: UIViewController, UNNotificationConten
     expiryTimer?.invalidate()
     let content = notification.request.content
     let data = content.userInfo
+    if content.categoryIdentifier == "SOS_CONTROLLED_DECISION_V1" {
+      displayControlled(data)
+      return
+    }
     guard data["schema"] as? Int == 1,
           let expiry = data["expiresAt"] as? Double,
           let current = data["currentLine"] as? String,
@@ -59,6 +63,50 @@ final class RecommendationViewController: UIViewController, UNNotificationConten
       label(direction, .subheadline),
       label(reason, .footnote, color: .secondaryLabel),
       label("Google Maps shows transit options. Look for the Manhattan-bound 7.", .footnote, color: .secondaryLabel)
+    ])
+    expiryTimer = .scheduledTimer(withTimeInterval: remaining, repeats: false) { [weak self] _ in
+      Task { @MainActor in self?.displayExpired() }
+    }
+  }
+
+  private func displayControlled(_ data: [AnyHashable: Any]) {
+    guard data["schema"] as? Int == 1, data["kind"] as? String == "controlled_test",
+          let deadline = data["deadline"] as? Double,
+          let current = data["currentLine"] as? String,
+          let alternative = data["alternativeLine"] as? String,
+          let stay = data["stayMinutes"] as? Int, (1...180).contains(stay),
+          let change = data["switchMinutes"] as? Int, (1...180).contains(change),
+          let station = data["station"] as? String,
+          let direction = data["direction"] as? String,
+          let reason = data["reason"] as? String,
+          let destination = data["destination"] as? String,
+          destination == "Times Square–42 St, Manhattan, NY",
+          [current, alternative].allSatisfy({ $0.range(of: "^[A-Z0-9]{1,3}$", options: .regularExpression) != nil }),
+          [station, direction, reason].allSatisfy({ !$0.isEmpty && $0.count <= 200 }) else {
+      display([label("StayOrSwitch test unavailable", .headline)])
+      extensionContext?.notificationActions = []
+      return
+    }
+    let remaining = deadline - Date().timeIntervalSince1970
+    guard remaining > 0 else { displayExpired(); return }
+    let colors: [String: UIColor] = ["N": .systemYellow, "Q": .systemYellow, "R": .systemYellow,
+      "W": .systemYellow, "7": .systemPurple, "1": .systemRed, "2": .systemRed, "3": .systemRed,
+      "4": .systemGreen, "5": .systemGreen, "6": .systemGreen]
+    func row(_ line: String, _ text: String) -> UIStackView {
+      lineRow(line, text, color: colors[line] ?? .systemGray,
+              textColor: colors[line] == .systemYellow ? .black : .white)
+    }
+    let difference = stay - change
+    let savings = difference > 0 ? "Simulated savings · \(difference) min" : "No simulated savings"
+    display([
+      label("StayOrSwitch test", .headline),
+      label(savings, .title2, color: .systemGreen),
+      row(current, "Stay · \(stay) min remaining"),
+      row(alternative, "Switch · \(change) min remaining"),
+      label(station, .subheadline), label(direction, .subheadline),
+      label(destination, .footnote), label(reason, .footnote, color: .secondaryLabel),
+      label("Expires \(Date(timeIntervalSince1970: deadline).formatted(date: .omitted, time: .shortened))",
+            .footnote, color: .secondaryLabel)
     ])
     expiryTimer = .scheduledTimer(withTimeInterval: remaining, repeats: false) { [weak self] _ in
       Task { @MainActor in self?.displayExpired() }

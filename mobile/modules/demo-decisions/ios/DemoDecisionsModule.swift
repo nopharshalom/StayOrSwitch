@@ -3,19 +3,55 @@ import Foundation
 
 public final class DemoDecisionsModule: Module {
   private var observer: NSObjectProtocol?
+  private var controlledObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("DemoDecisions")
-    Events("onHandoffProblem")
+    Events("onHandoffProblem", "onControlledProblem")
 
     OnStartObserving { [weak self] in
       self?.observer = NotificationCenter.default.addObserver(
         forName: DemoDecisions.handoffProblem, object: nil, queue: .main
       ) { [weak self] _ in self?.sendEvent("onHandoffProblem") }
+      self?.controlledObserver = NotificationCenter.default.addObserver(
+        forName: ControlledDecisions.problem, object: nil, queue: .main
+      ) { [weak self] _ in self?.sendEvent("onControlledProblem") }
     }
     OnStopObserving {
       if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
       self.observer = nil
+      if let controlledObserver = self.controlledObserver {
+        NotificationCenter.default.removeObserver(controlledObserver)
+      }
+      self.controlledObserver = nil
+    }
+
+    AsyncFunction("takeControlledProblem") { () async -> Bool in
+      await ControlledDecisions.shared.takeProblem()
+    }
+
+    AsyncFunction("enrollControlled") { (base: String, token: String, device: String?, environment: String) in
+      try await ControlledDecisions.shared.enroll(base: base, bearer: token, token: device, environment: environment)
+    }
+
+    AsyncFunction("readControlled") { () -> String? in
+      try await ControlledDecisions.shared.snapshot()
+    }
+
+    AsyncFunction("stopControlled") { (revoke: Bool) in
+      try await ControlledDecisions.shared.stop(revoke: revoke)
+    }
+
+    AsyncFunction("chooseControlled") { (action: String) in
+      try await ControlledDecisions.shared.choose(action)
+    }
+
+    AsyncFunction("retryControlled") { (browser: Bool) in
+      await ControlledDecisions.shared.retry(browser: browser)
+    }
+
+    AsyncFunction("refreshControlledRegistration") { (token: String, environment: String) in
+      try await ControlledDecisions.shared.refreshRegistration(token: token, environment: environment)
     }
 
     AsyncFunction("read") { () -> String? in

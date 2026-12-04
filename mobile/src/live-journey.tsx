@@ -655,6 +655,7 @@ export function LiveJourney({ credential, tokenReady, onDemo, onCredential }: {
     {!!message && <Text accessibilityRole="alert" style={styles.body}>{message}</Text>}
     <Button secondary label="Try the Times Square demo" onPress={onDemo} />
     {internalTools && <Button secondary label="Developer tools" onPress={() => router.push('/demo')} />}
+    {credential && internalTools && <Button secondary label="Controlled notification test" onPress={() => router.push('/controlled')} />}
     {credential && internalTools && <Button secondary label="Pilot settings" onPress={() => router.push('/live')} />}
   </Page>;
 }

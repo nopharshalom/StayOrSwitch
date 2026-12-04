@@ -28,6 +28,7 @@ from stayorswitch.rider_tracker import TRACKER_SCHEMA_VERSION
 from stayorswitch.matching import _epoch, _iso
 from stayorswitch.network import NetworkError
 
+from .controlled_notifications import Choice, Controlled, RecommendationView, Registration, SessionInput, SessionView
 from .contracts import Candidates, ObservationAck, ObservationRejected, Place, PlacesMatches, TripState
 from .places import Places
 from .monitor import evaluate_shadow, pause_reason, trace_for
@@ -123,7 +124,9 @@ class Action(Input):
     idempotency_key: str = Field(min_length=8, max_length=100)
 
 
-def create_app(*, places=None, evidence=None, token=None, database=None, clock=time.time, push=None, rider_advice=False):
+def create_app(*, places=None, evidence=None, token=None, database=None, clock=time.time,
+               push=None, rider_advice=False, controlled_cipher=None, controlled_environment="development",
+               controlled_topic="com.stayorswitch.app", controlled_fake=True):
     trips, sets, device_tokens, calls = {}, {}, {}, {}
     stop = Event()
     tokens = [item.strip() for item in (token or os.getenv("STAYORSWITCH_TOKENS", "")).split(",") if item.strip()]
@@ -131,6 +134,11 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
     executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="shadow-trip")
     own_evidence = evidence is None
     store = Store(database or os.getenv("STAYORSWITCH_DB", "backend/local/trips.sqlite3"))
+    controlled = Controlled(store, controlled_cipher, clock=clock, environment=controlled_environment,
+                            topic=controlled_topic, fake=controlled_fake)
+    if controlled_cipher is None:
+        controlled.disarm()
+
     usage = GoogleUsage(store, clock)
     evidence = evidence or LiveEvidence()
     places = places or Places()
@@ -696,7 +704,8 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
                         selected_pattern=service_pattern(route),
                         action=None, receipts={}, suppressed=[], last_sent=0, evaluation=None, platforms={},
                         preview=body.preview, pending=bool(key) or continuous, shadow_only=bool(key) or continuous)
-            store.create_trip(trip, key, fingerprint, now)
+            store.create_trip(trip, key, fingerprint, now,
+                              retire_controlled=controlled.retire_for_genuine if not trip["preview"] else None)
             for old in trips.values():
                 if (old["owner"] == account and old.get("preview", False) == body.preview
                         and old["state"] not in {"STOPPED", "COMPLETED", "EXPIRED"}):
@@ -943,5 +952,49 @@ def create_app(*, places=None, evidence=None, token=None, database=None, clock=t
         with store.lock:
             device_tokens.pop(account, None)
         return {"registered": False}
+
+    def controlled_owner(authorization):
+        account = owner(authorization)
+        if controlled_cipher is None:
+            raise HTTPException(503, "CONTROLLED_DISABLED")
+        return account
+
+    @app.put("/v2/device/controlled")
+    def controlled_register(body: Registration, authorization: str | None = Header(None),
+                            x_installation_secret: str | None = Header(None)):
+        account = controlled_owner(authorization)
+        return {"generation": controlled.register(account, x_installation_secret, body)}
+
+    @app.delete("/v2/device/controlled/{installation}", status_code=204)
+    def controlled_revoke(installation: str, authorization: str | None = Header(None),
+                          x_installation_secret: str | None = Header(None)):
+        account = controlled_owner(authorization)
+        controlled.revoke(account, x_installation_secret, installation)
+
+    @app.post("/v2/controlled-sessions", response_model=SessionView)
+    def controlled_enroll(body: SessionInput, authorization: str | None = Header(None),
+                          x_installation_secret: str | None = Header(None)):
+        account = controlled_owner(authorization)
+        return controlled.enroll(account, x_installation_secret, body)
+
+    @app.delete("/v2/controlled-sessions/{sid}", status_code=204)
+    def controlled_stop(sid: str, authorization: str | None = Header(None),
+                        x_installation_secret: str | None = Header(None)):
+        account = controlled_owner(authorization)
+        controlled.stop(account, x_installation_secret, sid)
+
+    @app.get("/v2/controlled-sessions/{sid}/recommendations/{rid}", response_model=RecommendationView,
+             response_model_exclude_none=True)
+    def controlled_read(sid: str, rid: str, authorization: str | None = Header(None),
+                        x_installation_secret: str | None = Header(None)):
+        account = controlled_owner(authorization)
+        return controlled.recommendation(account, x_installation_secret, sid, rid)
+
+    @app.post("/v2/controlled-sessions/{sid}/recommendations/{rid}/actions", response_model=RecommendationView,
+              response_model_exclude_none=True)
+    def controlled_choice(sid: str, rid: str, body: Choice, authorization: str | None = Header(None),
+                          x_installation_secret: str | None = Header(None)):
+        account = controlled_owner(authorization)
+        return controlled.recommendation(account, x_installation_secret, sid, rid, body)
 
     return app

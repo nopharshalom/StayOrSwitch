@@ -8,6 +8,7 @@ module.exports = ({ config }) => {
   const localPilot = process.env.STAYORSWITCH_LOCAL_PILOT === '1';
   return {
     ...config,
+    extra: { ...config.extra, controlledAPNsEnvironment: environment || null },
     ios: {
       ...config.ios,
       ...(localPilot ? {

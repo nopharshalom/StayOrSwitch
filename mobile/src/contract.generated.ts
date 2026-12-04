@@ -21,6 +21,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/controlled-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Controlled Enroll */
+        post: operations["controlled_enroll_v2_controlled_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/controlled-sessions/{sid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Controlled Stop */
+        delete: operations["controlled_stop_v2_controlled_sessions__sid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/controlled-sessions/{sid}/recommendations/{rid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Controlled Read */
+        get: operations["controlled_read_v2_controlled_sessions__sid__recommendations__rid__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/controlled-sessions/{sid}/recommendations/{rid}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Controlled Choice */
+        post: operations["controlled_choice_v2_controlled_sessions__sid__recommendations__rid__actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/device": {
         parameters: {
             query?: never;
@@ -34,6 +102,40 @@ export interface paths {
         post?: never;
         /** Unregister Device */
         delete: operations["unregister_device_v2_device_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/device/controlled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Controlled Register */
+        put: operations["controlled_register_v2_device_controlled_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/device/controlled/{installation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Controlled Revoke */
+        delete: operations["controlled_revoke_v2_device_controlled__installation__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -287,6 +389,26 @@ export interface components {
              * @enum {string}
              */
             state: "AT_ORIGIN" | "WALKING" | "WAITING" | "ON_TRAIN" | "UNKNOWN" | "COMPLETED";
+        };
+        /** Choice */
+        Choice: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "STAY" | "SWITCH";
+            /**
+             * Destination
+             * @constant
+             */
+            destination: "times-square-v1";
+            /** Key */
+            key: string;
+            /**
+             * Version
+             * @constant
+             */
+            version: 1;
         };
         /** Comparison */
         Comparison: {
@@ -632,6 +754,73 @@ export interface components {
             /** Wait Before Seconds */
             wait_before_seconds: number | null;
         };
+        /** RecommendationView */
+        RecommendationView: {
+            /** Action */
+            action?: ("STAY" | "SWITCH") | null;
+            /** Alternativeline */
+            alternativeLine: string;
+            /** Currentline */
+            currentLine: string;
+            /** Deadline */
+            deadline: number;
+            /** Destination */
+            destination: string;
+            /**
+             * Destinationref
+             * @constant
+             */
+            destinationRef: "times-square-v1";
+            /** Direction */
+            direction: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "controlled_test";
+            /** Launchuntil */
+            launchUntil?: number | null;
+            /** Mode */
+            mode?: "transit" | null;
+            /** Origin */
+            origin?: string | null;
+            /** Reason */
+            reason: string;
+            /** Recommendationid */
+            recommendationId: string;
+            /**
+             * Schema
+             * @constant
+             */
+            schema: 1;
+            /** Sessionid */
+            sessionId: string;
+            /** Station */
+            station: string;
+            /** Stayminutes */
+            stayMinutes: number;
+            /** Switchminutes */
+            switchMinutes: number;
+            /**
+             * Version
+             * @constant
+             */
+            version: 1;
+        };
+        /** Registration */
+        Registration: {
+            /**
+             * Environment
+             * @enum {string}
+             */
+            environment: "development" | "production";
+            /** Installation */
+            installation: string;
+            /** Token */
+            token?: string | null;
+            /** Topic */
+            topic: string;
+        };
         /** ResolvePlace */
         ResolvePlace: {
             /** Place Id */
@@ -648,6 +837,35 @@ export interface components {
              * Format: uuid
              */
             session: string;
+        };
+        /** SessionInput */
+        SessionInput: {
+            /**
+             * Fixture
+             * @constant
+             */
+            fixture: "times-square-v1";
+            /** Installation */
+            installation: string;
+            /** Key */
+            key: string;
+        };
+        /** SessionView */
+        SessionView: {
+            /** Expires */
+            expires: number;
+            /**
+             * Fixture
+             * @constant
+             */
+            fixture: "times-square-v1";
+            /** Id */
+            id: string;
+            /**
+             * Version
+             * @constant
+             */
+            version: 1;
         };
         /** StartTrip */
         StartTrip: {
@@ -870,6 +1088,148 @@ export interface operations {
             };
         };
     };
+    controlled_enroll_v2_controlled_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-installation-secret"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    controlled_stop_v2_controlled_sessions__sid__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-installation-secret"?: string | null;
+            };
+            path: {
+                sid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    controlled_read_v2_controlled_sessions__sid__recommendations__rid__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-installation-secret"?: string | null;
+            };
+            path: {
+                sid: string;
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    controlled_choice_v2_controlled_sessions__sid__recommendations__rid__actions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-installation-secret"?: string | null;
+            };
+            path: {
+                sid: string;
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Choice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     register_device_v2_device_put: {
         parameters: {
             query?: never;
@@ -926,6 +1286,74 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    controlled_register_v2_device_controlled_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-installation-secret"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Registration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    controlled_revoke_v2_device_controlled__installation__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "x-installation-secret"?: string | null;
+            };
+            path: {
+                installation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

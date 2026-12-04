@@ -213,3 +213,9 @@ a device test. Manual previews never stand in for observed subway travel.
 physical 4A checklist before taking the device onto the research corridor.
 Use the [4B field protocol](../stayorswitch_handoff/milestone-4b-research.md) for
 independent boarding, transfer walking and final egress observations.
+
+### Controlled notification tests
+
+With internal tools enabled and a configured rehearsal backend, the app offers
+**Controlled notification test**. Use the [Milestone 3C runbook](../stayorswitch_handoff/milestone-3c-runbook.md)
+for fake delivery, simulator injection, and future signed-device APNs acceptance.

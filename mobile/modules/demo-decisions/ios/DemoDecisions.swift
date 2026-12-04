@@ -51,6 +51,12 @@ public final class DemoDecisions: NSObject, UNUserNotificationCenterDelegate {
 
   public func receiveSceneResponse(_ response: UNNotificationResponse) {
     let request = response.notification.request
+    if request.content.categoryIdentifier == ControlledDecisions.category {
+      if !ControlledDecisions.shared.handle(response), response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+        downstream?.userNotificationCenter?(UNUserNotificationCenter.current(), didReceive: response, withCompletionHandler: {})
+      }
+      return
+    }
     guard request.content.categoryIdentifier == Self.category else { return }
     if !handleDemoAction(response), response.actionIdentifier == UNNotificationDefaultActionIdentifier {
       downstream?.userNotificationCenter?(UNUserNotificationCenter.current(), didReceive: response, withCompletionHandler: {})
@@ -58,6 +64,7 @@ public final class DemoDecisions: NSObject, UNUserNotificationCenterDelegate {
   }
 
   public func openPendingSwitch() {
+    ControlledDecisions.shared.becameActive()
     guard !launchInProgress, let trip = try? store.read(), trip.handoff == .pending else { return }
     launch(trip, browser: false)
   }
@@ -158,7 +165,7 @@ public final class DemoDecisions: NSObject, UNUserNotificationCenterDelegate {
     withCompletionHandler completion: @escaping @Sendable () -> Void
   ) {
     Task { @MainActor in
-      if self.handleDemoAction(response) { completion(); return }
+      if ControlledDecisions.shared.handle(response) || self.handleDemoAction(response) { completion(); return }
       if let downstream = self.downstream,
          downstream.userNotificationCenter?(center, didReceive: response, withCompletionHandler: completion) != nil { return }
       completion()

@@ -214,3 +214,10 @@ Square–Borough Hall corridor requires measured platform walks and egress,
 verified destination binding and stronger occupancy/progress evidence before
 an actionable conclusion is possible. Keep the existing 4A handset closeout
 and prospective thresholds as separate gates.
+
+## Milestone 3C controlled notifications
+
+The controlled notification service uses installation-bound authentication,
+encrypted device tokens and an operator-initiated synthetic Times Square session.
+The [operator runbook](stayorswitch_handoff/milestone-3c-runbook.md) covers fake
+transport, isolated migration, rollback, and signed sandbox acceptance.

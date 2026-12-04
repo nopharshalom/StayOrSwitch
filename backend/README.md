@@ -185,3 +185,9 @@ limitations are documented in the [4B research runbook](../stayorswitch_handoff/
 The legacy evaluation and outbox use the pre-boarding API. Routine ticks
 share MTA feeds and consume zero Google requests. Existing rolling controls
 remain 200 Autocomplete, 50 Places Details and 30 Routes.
+
+### Controlled notification tests
+
+Use the [Milestone 3C runbook](../stayorswitch_handoff/milestone-3c-runbook.md)
+for encrypted registration, operator initiation, isolated migration and rollback.
+The controlled outbox accepts only the approved synthetic session.
